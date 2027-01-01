@@ -1073,7 +1073,8 @@ body {
 /* The shortcuts window (ui/shortcutsdialog.ts) shares the frame: it opens on
    top of Settings and should read as part of it. */
 .settings-dialog,
-.shortcuts-dialog {
+.shortcuts-dialog,
+.compare-dialog {
   width: min(560px, calc(100vw - 64px));
   /* Caps the growth as groups are added rather than after: the dialog is in the
      top layer, so an over-tall one is clipped by the viewport with no scrollbar
@@ -1092,8 +1093,59 @@ body {
 }
 
 .settings-dialog::backdrop,
-.shortcuts-dialog::backdrop {
+.shortcuts-dialog::backdrop,
+.compare-dialog::backdrop {
   background: var(--bg-backdrop);
+}
+
+/* Compare (ui/comparedialog.ts): the same frame, as large as the window allows
+   -- it holds two copies of the document. */
+.compare-dialog {
+  width: calc(100vw - 64px);
+  max-width: none;
+  max-height: calc(100vh - 64px);
+}
+
+.compare-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg-editor);
+}
+
+/* Inside the scroller, so the two halves line up with the text below whether or
+   not there is a scrollbar. */
+.compare-dialog__headings {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+
+.compare-dialog__headings h3 {
+  margin: 0;
+  padding: 6px 20px;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.compare-dialog__headings h3 + h3,
+.compare-dialog .cm-mergeViewEditor + .cm-mergeViewEditor {
+  border-left: 1px solid var(--border);
+}
+
+.compare-dialog__note {
+  margin: 0;
+  padding: 8px 20px;
+  color: var(--fg-secondary);
+}
+
+.compare-dialog__answers {
+  display: flex;
+  gap: 8px;
 }
 
 .settings-dialog__title {

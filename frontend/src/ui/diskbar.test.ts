@@ -10,9 +10,11 @@ import {
   createUntitledDocument,
   type Document,
 } from '../state/document';
+import { openCompare } from './comparedialog';
 import { mountDiskBar } from './diskbar';
 
 vi.mock('../files/diskwatch', () => ({ reloadFromDisk: vi.fn(), keepMine: vi.fn() }));
+vi.mock('./comparedialog', () => ({ openCompare: vi.fn() }));
 vi.mock('../state/appcontext', async () => {
   const { createStore } = await import('../state/store');
   const focus = vi.fn();
@@ -83,12 +85,12 @@ describe('the disk bar', () => {
     expect(bar.hidden).toBe(true);
   });
 
-  it('offers Reload and Keep mine when the file changed', () => {
+  it('offers Reload, Keep mine and Compare when the file changed', () => {
     seed([doc('a', changed)], 'a');
 
     expect(bar.hidden).toBe(false);
     expect(bar.textContent).toContain('This file changed on disk.');
-    expect(buttons().map((b) => b.textContent)).toEqual(['Reload', 'Keep mine']);
+    expect(buttons().map((b) => b.textContent)).toEqual(['Reload', 'Keep mine', 'Compare']);
   });
 
   it('says a deleted file is deleted, with nothing to click', () => {
@@ -120,6 +122,16 @@ describe('the disk bar', () => {
 
     expect(action).toHaveBeenCalledExactlyOnceWith('a');
     expect(getEditorView().focus).toHaveBeenCalled();
+  });
+
+  it('Compare opens the window for the active document', async () => {
+    seed([doc('x', null), doc('a', changed)], 'a');
+
+    buttons()
+      .find((b) => b.textContent === 'Compare')!
+      .click();
+
+    await vi.waitFor(() => expect(openCompare).toHaveBeenCalledExactlyOnceWith('a'));
   });
 
   // Non-blocking: appearing must not take the keyboard from whoever is typing.

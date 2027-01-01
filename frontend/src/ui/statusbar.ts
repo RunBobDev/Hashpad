@@ -58,13 +58,13 @@ export interface StatusBarModel extends EditorStatus {
   mixedLineEndings: boolean;
 }
 
-const ENCODING_LABELS: Record<Encoding, string> = {
+export const ENCODING_LABELS: Record<Encoding, string> = {
   'utf-8': 'UTF-8',
   'utf-8-bom': 'UTF-8 BOM',
   'utf-16le': 'UTF-16 LE',
 };
 
-const LINE_ENDING_LABELS: Record<LineEnding, string> = {
+export const LINE_ENDING_LABELS: Record<LineEnding, string> = {
   lf: 'LF',
   crlf: 'CRLF',
 };

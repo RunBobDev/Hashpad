@@ -1,6 +1,5 @@
 /**
- * SPEC §7.4's bar: "This file changed on disk. Reload / Keep mine". Compare is
- * a later step (design §4.30).
+ * SPEC §7.4's bar: "This file changed on disk. Reload / Keep mine / Compare".
  *
  * Non-blocking is the requirement, and it is meant literally: the bar appears
  * without taking focus, so it never swallows the next keystroke of someone
@@ -58,7 +57,12 @@ export function mountDiskBar(
   const reload = button('Reload', reloadFromDisk);
   const keep = button('Keep mine', keepMine);
 
-  bar.append(message, reload, keep);
+  // Its own chunk: almost nobody needs it, and it brings a library (§4.40).
+  const compare = button('Compare', (id) => {
+    void import('./comparedialog').then((module) => module.openCompare(id));
+  });
+
+  bar.append(message, reload, keep, compare);
   parent.insertBefore(bar, before);
 
   const render = (state: BarState): void => {
@@ -70,6 +74,7 @@ export function mountDiskBar(
         : 'This file changed on disk.';
     reload.hidden = state.change !== 'changed';
     keep.hidden = state.change !== 'changed';
+    compare.hidden = state.change !== 'changed';
   };
   render(current);
   const unsubscribe = store.subscribe(barState, render);

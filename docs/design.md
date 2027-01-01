@@ -715,6 +715,11 @@ viewer, but not one Hashpad can put in its own window and draw over. It loads th
 first time the view opens, never at start-up; it runs from Hashpad's own files
 under the unchanged content security policy, with WebAssembly off.
 
+Compare (§4.40) adds `@codemirror/merge` (6.13.0, pinned exactly): CodeMirror's
+own side-by-side view, MIT, and built only from packages already here. 26 KB, in
+a chunk of its own that loads on the first Compare. Aligning two wrapped texts
+line by line, and finding what changed between them, is what it saves writing.
+
 ### 6.2.1 `==highlight==` in the editor: an addition, at no dependency cost
 
 Added during Checkpoint E. SPEC §6.8 lists `==highlight==` as supported markdown and
@@ -1724,8 +1729,7 @@ frontend makes the final comparison against what it believes is on disk, so Go
 reporting too much is harmless and reporting too little is the bug; `ReadFile`
 deliberately records nothing for that reason.
 
-**Compare is not in this checkpoint.** It is a later step; the document already
-holds the disk's version it will need.
+**Compare** came later: §4.40.
 
 *Rejected:* checking open files when the window regains focus instead of using
 fsnotify. No dependency, and it covers a `git pull` in a terminal, but it misses
@@ -2209,3 +2213,31 @@ Esc stay fixed.
 text. The heading button shows Ctrl+1…6 only while all six are defaults, and the
 horizontal rule's tooltip now reads Ctrl+Shift+Minus, like the menu's
 Ctrl+Minus.
+
+### 4.40 Compare
+
+The third button SPEC §7.4 gives the bar over a file changed on disk. It opens a
+window with the file as it is on disk on the left and the editor's text on the
+right, what differs marked down to the word, both halves in one scroller, and
+long unchanged stretches folded.
+
+**Look only**, the owner's choice: no taking changes one by one and no typing.
+The case is rare and Hashpad is not a code editor, so the answer stays Reload or
+Keep mine for the whole file, both of which the window repeats. Close and Escape
+answer nothing and leave the bar up.
+
+**One colour on both sides**, the accent's own wash, not red and green: neither
+version is the old one.
+
+**The search for differences is bounded by time, not by size.** The library stops
+looking past 500 changed characters and marks everything instead; 20 words
+changed in a 120 kB document were enough to trip it. Given a second, it finds
+them in 24 ms, and 400 changed lines among 20,000 in about 0.6 s. Two documents
+with nothing in common take the second and are then marked whole, which is true.
+
+**The window follows the file.** Changed again while it is open, it redraws;
+deleted, or back to what it was, it closes, and the bar says which. When only the
+encoding or the line endings differ it says so, since the two texts look the same.
+
+The save prompt's Overwrite / Cancel has no Compare of its own: for the document
+in view, the bar with its Compare is on screen whenever that prompt can appear.

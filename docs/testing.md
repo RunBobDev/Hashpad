@@ -3369,3 +3369,27 @@ Croatian layout, the owner's settings snapshotted and restored):
 - [ ] **A few shortcuts of your own**, on your keyboard: Ctrl+Alt ones in
       particular, since AltGr typing is kept and a Ctrl+Alt key that types a
       character on your layout cannot be a shortcut.
+
+## Checkpoint R.1 — Compare
+
+Design §4.40.
+
+**Verified on the built exe** (2027-01-01, driven by a script, the owner's
+settings snapshotted and restored), with a document edited in Hashpad and then
+changed by another program:
+
+- *The bar:* Reload, Keep mine and Compare.
+- *The window,* in Light, Dark and OLED black: disk left, mine right; changed
+  lines washed, changed words stronger; a line only one side has leaves a gap on
+  the other; "27 unchanged lines" unfolds on both sides when clicked.
+- *Close and Escape:* the bar was still up and the text untouched.
+- *Keep mine:* the window and the bar went; Ctrl+S saved my version without
+  asking.
+- *Reload:* the disk's version, and Ctrl+Z brought mine back.
+- *The file put back* to what it was while the window was open: the window and
+  the bar closed by themselves.
+
+### Only you can judge these
+
+- [ ] **The look of the window**, and whether the marks are strong enough in your
+      theme.
