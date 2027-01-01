@@ -436,14 +436,14 @@ describe('heading line decorations', () => {
     // Caret on line 4, away from the heading on lines 1-2.
     expect(classesByLine(testState('Title\n=====\n\nbody', 13))).toEqual({
       1: 'cm-live-heading cm-live-heading-rule',
-      2: 'cm-live-setext-hidden',
+      2: 'cm-live-hidden-line',
     });
   });
 
   it('hides a Setext h2 underline too', () => {
     expect(classesByLine(testState('Title\n-----\n\nbody', 13))).toEqual({
       1: 'cm-live-heading cm-live-heading-rule',
-      2: 'cm-live-setext-hidden',
+      2: 'cm-live-hidden-line',
     });
   });
 

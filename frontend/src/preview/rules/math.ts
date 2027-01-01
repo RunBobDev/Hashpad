@@ -56,6 +56,10 @@ function escaped(src: string, pos: number): boolean {
  *
  * An empty span (`$$` with nothing between, as inline) is rejected by the first
  * guard for free.
+ *
+ * **A dollar that cannot close ends the search**, rather than being stepped
+ * over: it cannot be part of an equation either. Stepping over it made one long
+ * broken equation of `$5 and $10, so $x$`, from the price to the last dollar.
  */
 function closingDollar(src: string, start: number, max: number, run: number): number {
   for (let pos = start; pos < max; pos++) {
@@ -70,36 +74,63 @@ function closingDollar(src: string, start: number, max: number, run: number): nu
       continue;
     }
 
-    if (/\s/.test(src[pos - 1] ?? '')) continue;
-    if (/[0-9]/.test(src[pos + run] ?? '')) continue;
+    if (/\s/.test(src[pos - 1] ?? '')) return -1;
+    if (/[0-9]/.test(src[pos + run] ?? '')) return -1;
     return pos;
   }
   return -1;
 }
 
-function mathInline(state: StateInline, silent: boolean): boolean {
-  const { src, pos } = state;
-  if (src.charCodeAt(pos) !== DOLLAR || escaped(src, pos)) return false;
+/**
+ * Where the `$…$` or `$$…$$` that opens at `pos` ends, closing dollars
+ * included, or null when it is not math. The editor's grammar asks this too
+ * (editor/math.ts).
+ */
+export function inlineMathEnd(src: string, pos: number, max: number): number | null {
+  if (src.charCodeAt(pos) !== DOLLAR || escaped(src, pos)) return null;
 
   let run = 0;
-  while (pos + run < state.posMax && src.charCodeAt(pos + run) === DOLLAR) run++;
+  while (pos + run < max && src.charCodeAt(pos + run) === DOLLAR) run++;
   // Three or more is not a delimiter this rule knows, and consuming it would
   // eat the text after it.
-  if (run > 2) return false;
+  if (run > 2) return null;
 
   const start = pos + run;
-  if (/\s/.test(src[start] ?? '')) return false;
+  if (/\s/.test(src[start] ?? '')) return null;
 
-  const close = closingDollar(src, start, state.posMax, run);
-  if (close === -1) return false;
+  const close = closingDollar(src, start, max, run);
+  return close === -1 ? null : close + run;
+}
+
+function mathInline(state: StateInline, silent: boolean): boolean {
+  const { src, pos } = state;
+  const end = inlineMathEnd(src, pos, state.posMax);
+  if (end === null) return false;
 
   if (!silent) {
+    const run = src.startsWith('$$', pos) ? 2 : 1;
     const token = state.push(run === 2 ? 'math_block_inline' : 'math_inline', '', 0);
-    token.content = src.slice(start, close);
+    token.content = src.slice(pos + run, end - run);
     token.markup = '$'.repeat(run);
   }
-  state.pos = close + run;
+  state.pos = end;
   return true;
+}
+
+/**
+ * Whether a line opens a `$$` block: `'line'` when it holds the whole equation
+ * (`$$ x = 1 $$`), `'block'` when the equation is on the lines below. Shared
+ * with the editor's grammar, like `inlineMathEnd`.
+ *
+ * A second `$$` inside makes it two equations in a sentence (`$$a$$ and $$b$$`),
+ * which is the inline rule's.
+ */
+export function mathBlockOpening(line: string): 'line' | 'block' | null {
+  const text = line.trim();
+  if (!text.startsWith('$$')) return null;
+  const rest = text.slice(2).trim();
+  if (rest === '') return 'block';
+  return rest.length > 2 && rest.indexOf('$$') === rest.length - 2 ? 'line' : null;
 }
 
 /**
@@ -122,23 +153,21 @@ function mathBlock(
   const open = state.bMarks[startLine]! + state.tShift[startLine]!;
   const openMax = state.eMarks[startLine]!;
   if (state.sCount[startLine]! - state.blkIndent >= 4) return false;
-  if (state.src.slice(open, open + 2) !== '$$') return false;
+  const text = state.src.slice(open, openMax);
+  const opening = mathBlockOpening(text);
+  if (opening === null) return false;
+  if (silent) return true;
 
-  // Anything after the opening `$$` on the same line is a one-line block --
   // `$$ x = 1 $$` typed alone. Handled here rather than left to the inline
   // rule so it renders as a display equation rather than inside a paragraph.
-  const rest = state.src.slice(open + 2, openMax).trim();
-  if (rest.endsWith('$$') && rest.length > 2) {
-    if (silent) return true;
+  if (opening === 'line') {
     const token = state.push('math_block', '', 0);
-    token.content = rest.slice(0, -2).trim();
+    token.content = text.trim().slice(2, -2).trim();
     token.markup = '$$';
     token.map = [startLine, startLine + 1];
     state.line = startLine + 1;
     return true;
   }
-  if (rest !== '') return false;
-  if (silent) return true;
 
   let line = startLine;
   let closed = false;
@@ -159,6 +188,8 @@ function mathBlock(
     // the damage to the paragraph being typed, which is the most a half-written
     // equation should ever affect.
     if (text === '') break;
+    // Out of the list item or quote it started in, as a fence would be.
+    if (state.sCount[line]! < state.blkIndent) break;
     if (text === '$$') {
       closed = true;
       break;

@@ -19,6 +19,7 @@ import type { Extension } from '@codemirror/state';
 import { codeHighlightStyle } from './codetheme';
 import { FrontMatterExtension } from './frontmatter';
 import { HighlightMarkExtension, highlightMarkTag, highlightTag } from './highlightmark';
+import { MathExtension } from './math';
 import { MARKDOWN_CODE_LANGUAGES } from './languages';
 
 /**
@@ -282,7 +283,7 @@ export function markdownSupport(): Extension[] {
     markdown({
       base: markdownLanguage,
       codeLanguages: MARKDOWN_CODE_LANGUAGES,
-      extensions: [HighlightMarkExtension, FrontMatterExtension],
+      extensions: [HighlightMarkExtension, FrontMatterExtension, MathExtension],
     }),
     syntaxHighlighting(markdownHighlightStyle),
     syntaxHighlighting(codeHighlightStyle),

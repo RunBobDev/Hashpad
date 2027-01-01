@@ -40,9 +40,9 @@ theme, and fenced code highlighted by the same parsers the editor uses.
 
 **Math and diagrams** — `$inline$` and `$$display$$` math typeset by KaTeX, and
 ` ```mermaid ` blocks drawn as diagrams: flowcharts, sequence diagrams, and the
-rest of what Mermaid draws. Both render in the preview, follow the theme, and
-work entirely offline: both libraries are bundled, nothing is fetched, and each
-loads only when a document first uses it. An expression or diagram that does not
+rest of what Mermaid draws. Both render in the preview and in live preview,
+follow the theme, and work entirely offline: both libraries are bundled, nothing
+is fetched, and each loads only when a document first uses it. An expression or diagram that does not
 parse shows its source with the error, not a blank. A price like "$5 and $10"
 stays a price.
 
@@ -50,9 +50,9 @@ stays a price.
 line they sit on. Type `**bold**`, move away, and the asterisks vanish while the
 word stays bold; move back and they return, so the formatting stays editable.
 Headings keep their size and lose their hashes, links show their text, bullets
-become glyphs, images become inline thumbnails, and table columns line up. It is
-still one editor and still plain markdown — the file on disk never changes.
-Fenced code keeps its fences, deliberately.
+become glyphs, images become inline thumbnails, equations and diagrams are drawn,
+and table columns line up. It is still one editor and still plain markdown — the
+file on disk never changes. Fenced code keeps its fences, deliberately.
 
 **Four view modes** — source, live, split and reading — switchable per document
 from the View menu, with defaults for new and opened files in Settings. With
@@ -69,7 +69,8 @@ preserved on save. CRLF and LF are detected, preserved, and never silently
 converted. Both are shown in the status bar. Drag files onto the window to open
 them; drag or paste images to add them to the document. A file changed by
 another program reloads by itself; if you have unsaved edits, a bar asks whether
-to reload it or keep yours, and saving over the other version asks first.
+to reload it or keep yours, with a side-by-side comparison of the two, and saving
+over the other version asks first.
 
 **Export** — a standalone HTML file with its styles, fonts and local images
 inside it; printing and PDF through Hashpad's own print view, with the title,
@@ -182,7 +183,7 @@ Built with [Wails v2](https://wails.io/), [CodeMirror 6](https://codemirror.net/
 [Mermaid](https://mermaid.js.org/); the print view's pages are drawn by
 [pdf.js](https://mozilla.github.io/pdf.js/).
 
-**Current state:** 20.0 MB executable, 2,039 automated tests (1,879 frontend,
+**Current state:** 20.0 MB executable, 2,085 automated tests (1,925 frontend,
 160 Go), no known defects.
 
 ---

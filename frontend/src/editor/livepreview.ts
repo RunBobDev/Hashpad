@@ -43,9 +43,12 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { DrawnWidget, diagramsFollowTheme } from './livedrawn';
 import { INLINE_MARK_NODES } from './marks';
 import { ASSET_ROUTE } from '../preview/rules/images';
 import { frontMatterRows } from '../preview/rules/frontmatter';
+import { MATH_DISPLAY_CLASS, MATH_INLINE_CLASS } from '../preview/rules/math';
+import { DIAGRAM_CLASS, isMermaid } from '../preview/rules/mermaid';
 
 /**
  * An empty `replace` spec: the range is removed from the rendered line with
@@ -400,6 +403,82 @@ HANDLERS.set('ListItem', (state, node, out) => {
   if (!/^[-*+]$/.test(state.doc.sliceString(mark.from, mark.to))) return;
 
   out.push({ from: mark.from, to: mark.to, decoration: bullet });
+});
+
+/** A line that is part of something drawn above it: a Setext underline, an equation, a diagram. */
+const hiddenLine = Decoration.line({ class: 'cm-live-hidden-line' });
+
+const textOf = (state: EditorState, nodes: SyntaxNode[], between: string) =>
+  nodes.map((node) => state.doc.sliceString(node.from, node.to)).join(between);
+
+/**
+ * `$…$` becomes the equation. One that runs over a line break stays text: the
+ * builder refuses a replacement that crosses one.
+ */
+HANDLERS.set('InlineMath', (state, node, out) => {
+  if (revealedAt(state, node.from, node.to)) return;
+  const display = state.doc.sliceString(node.from, node.from + 2) === '$$';
+
+  // In a table it takes exactly the width of its source, because the columns
+  // are padded by counting characters (`alignTable`).
+  let inTable = false;
+  for (let up = node.parent; up !== null; up = up.parent) inTable ||= up.name === 'TableCell';
+
+  const widget = new DrawnWidget(
+    display ? `${MATH_INLINE_CLASS} ${MATH_DISPLAY_CLASS}` : MATH_INLINE_CLASS,
+    textOf(state, node.getChildren('MathText'), ''),
+    inTable ? `${String(node.to - node.from)}ch` : '',
+  );
+  out.push({ from: node.from, to: node.to, decoration: Decoration.replace({ widget }) });
+});
+
+/**
+ * A `$$` block or a mermaid fence becomes the finished thing, in place of its
+ * first line, with its other lines hidden.
+ *
+ * **Not a block widget**, which front matter is: the up and down arrows step
+ * over those, so from the keyboard there would be no way in to edit it. This
+ * also keeps the bullet or `>` the block may start after.
+ */
+function drawBlock(
+  state: EditorState,
+  node: SyntaxNode,
+  kind: string,
+  source: string,
+  out: Span[],
+): void {
+  if (source.trim() === '' || revealedAt(state, node.from, node.to)) return;
+
+  const first = state.doc.lineAt(node.from);
+  const indentOnly = state.doc.sliceString(first.from, node.from).trim() === '';
+  const widget = new DrawnWidget(kind, source, indentOnly ? '100%' : 'calc(100% - 3em)');
+  out.push({
+    from: indentOnly ? first.from : node.from,
+    to: Math.min(first.to, node.to),
+    decoration: Decoration.replace({ widget }),
+  });
+  for (let n = first.number + 1; n <= state.doc.lineAt(node.to).number; n++) {
+    const { from } = state.doc.line(n);
+    out.push({ from, to: from, decoration: hiddenLine });
+  }
+}
+
+HANDLERS.set('BlockMath', (state, node, out) => {
+  // No closing `$$` yet: text, as in the reading view.
+  if (node.getChild('MathMark') === null) return;
+  const source = textOf(state, node.getChildren('MathText'), '\n');
+  drawBlock(state, node, MATH_DISPLAY_CLASS, source, out);
+});
+
+HANDLERS.set('FencedCode', (state, node, out) => {
+  const info = node.getChild('CodeInfo');
+  if (info === null || !isMermaid(state.doc.sliceString(info.from, info.to))) return;
+  // The reading view draws an unclosed fence, which runs to the end of the
+  // document. Here that would hide everything below it.
+  if (node.getChildren('CodeMark').length < 2) return;
+  // The final newline is the reading view's, so the two share drawn diagrams.
+  const source = `${textOf(state, node.getChildren('CodeText'), '')}\n`;
+  drawBlock(state, node, DIAGRAM_CLASS, source, out);
 });
 
 /**
@@ -787,7 +866,6 @@ const headingLine = Decoration.line({ class: 'cm-live-heading' });
 // position: `RangeSetBuilder` takes a single value per point, and stacking
 // line decorations to combine their classes is more machinery than a space.
 const headingRuleLine = Decoration.line({ class: 'cm-live-heading cm-live-heading-rule' });
-const setextHiddenLine = Decoration.line({ class: 'cm-live-setext-hidden' });
 
 /** The levels reading view draws a rule under (`preview.css`: "only the top two"). */
 const RULED_LEVELS = new Set(['1', '2']);
@@ -830,7 +908,7 @@ export function headingLineDecorations(
         // Revealed from either of the heading's two lines, like any other
         // marker -- otherwise the `=====` would be unreachable to edit.
         if (revealedAt(state, node.from, node.to)) return;
-        spans.push({ pos: state.doc.lineAt(mark.from).from, decoration: setextHiddenLine });
+        spans.push({ pos: state.doc.lineAt(mark.from).from, decoration: hiddenLine });
       },
     });
   }
@@ -923,8 +1001,24 @@ const liveTypography: Extension = [
       bottom: '0',
       borderBottom: '1px solid var(--border)',
     },
-    '.cm-line.cm-live-setext-hidden': {
+    '.cm-line.cm-live-hidden-line': {
       display: 'none',
+    },
+    // Its number, in a gutter cell of no height, would print over the next one.
+    '.cm-gutterElement': {
+      overflow: 'hidden',
+    },
+    // The editor's `pre-wrap` is for text, not for KaTeX's and Mermaid's markup.
+    '.cm-live-drawn': {
+      whiteSpace: 'normal',
+    },
+    '.cm-live-drawn-box': {
+      display: 'inline-block',
+      verticalAlign: 'top',
+    },
+    // The blank lines around an equation are on screen here, and are its margin.
+    '.cm-live-drawn div.preview-math-display': {
+      margin: '0',
     },
     // The reading view's front-matter card, less its 24px bottom margin: a
     // block widget is measured without margins, so every line below would land
@@ -1091,4 +1185,9 @@ const frontMatter = StateField.define<DecorationSet>({
  * no arrangement in which a document is in live mode with only part of it
  * applied.
  */
-export const livePreview: Extension = [hideInlineMarks, frontMatter, liveTypography];
+export const livePreview: Extension = [
+  hideInlineMarks,
+  frontMatter,
+  diagramsFollowTheme,
+  liveTypography,
+];

@@ -30,7 +30,7 @@ export const DIAGRAM_CLASS = 'preview-mermaid';
  * (`codehighlight.ts` records that divergence). ` ```mermaid ` and
  * ` ```mermaid something ` both count.
  */
-function isMermaid(info: string): boolean {
+export function isMermaid(info: string): boolean {
   return info.trim().split(/\s+/)[0]?.toLowerCase() === 'mermaid';
 }
 

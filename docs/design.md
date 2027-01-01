@@ -2241,3 +2241,45 @@ encoding or the line endings differ it says so, since the two texts look the sam
 
 The save prompt's Overwrite / Cancel has no Compare of its own: for the document
 in view, the bar with its Compare is on screen whenever that prompt can appear.
+
+### 4.41 Equations and diagrams in live preview
+
+An equation or a mermaid diagram is the finished thing while the cursor is
+elsewhere, and only its text while the cursor is on any line of it: the rule
+every mark in live preview follows (owner's choice, over drawing it below the
+text while you type). Mistakes show as they do in the reading view.
+
+**One set of rules for what is math.** The editor's grammar had none, so
+`$a_i + b_i$` was italics. `editor/math.ts` adds it, and asks the two functions
+the preview's own parser uses (`inlineMathEnd`, `mathBlockOpening`) rather than
+having an opinion. 25,000 random documents without tables (which the two parsers
+already recognise slightly differently) were put through both; they differed
+only where the next paragraph says they should.
+
+**An unclosed `$$` is the exception.** The editor treats the lines under it as
+unfinished math, unstyled, up to the next blank line; the reading view treats
+them as text. The editor's parser keeps finished blocks when the text after them
+changes, so it has to have read those lines as math already for the closing `$$`
+to complete them. A mermaid fence left open is not drawn either, though the
+reading view draws it: it runs to the end of the document, and would hide it.
+
+**Drawn inside its first line, with its other lines hidden**, not as a block
+widget. CodeMirror's up and down arrows step over block widgets, which would
+leave no way in from the keyboard. It also keeps a bullet or a `>` the block
+starts after. In a table an equation takes exactly the width of its source,
+because columns are aligned by counting characters.
+
+**The reading view's renderers, loaded on first use.** Start-up grew by 7 kB
+(2 kB compressed); KaTeX and Mermaid stay in their own chunks. Diagrams carry
+their colours in the picture, so a theme change draws them again.
+
+**A picture arrives after the page is laid out**, so Ctrl+End could leave the
+last line pushed off the screen by the diagrams above it. Each drawing checks
+whether it alone moved the cursor out of view, and if so scrolls it back; a
+scroll of the user's own is never undone.
+
+**Not drawn:** an equation in a sentence that runs over a line break.
+
+**A fix to both views.** A dollar that could not close an equation used to be
+stepped over, so `$5 and $10, so $x$` became one long broken equation. It now
+ends the search, and the prices stay prices.

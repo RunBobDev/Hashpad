@@ -565,7 +565,8 @@ span.preview-math-display > .katex-display {
  * rejected -- so a broken equation and a broken render look like the same kind
  * of problem, in both themes.
  */
-.preview-pane .katex-error {
+.preview-pane .katex-error,
+.cm-live-drawn .katex-error {
   /*
    * **`!important`, and it is the only thing that works here.** KaTeX does not
    * style this in its stylesheet -- there is no `.katex-error` rule in

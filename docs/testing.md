@@ -3393,3 +3393,31 @@ changed by another program:
 
 - [ ] **The look of the window**, and whether the marks are strong enough in your
       theme.
+
+## Checkpoint R.2 — equations and diagrams in live preview
+
+Design §4.41.
+
+**Verified on the built exe** (2027-01-01, driven by a script, the owner's
+settings snapshotted and restored), line numbers on:
+
+- *Equations* in a sentence, a heading, bold text, a bullet, a quote and a table
+  (columns stayed lined up); `$$` blocks centred; `$5 and $10` stayed text beside
+  a real equation; mistakes in red.
+- *Diagrams* in Light, Dark and OLED black; changing the theme in Settings drew
+  them again in the new colours. A broken one showed its error. A `js` fence
+  stayed code.
+- *Getting in:* Down from above, Up from below and a click each showed the text;
+  leaving drew it again, with the edit.
+- *Line numbers* skip the hidden lines, and a click on text below a diagram put
+  the cursor on the right line.
+- *A 4,800-line document* with 300 equations and 300 diagrams: Ctrl+End showed
+  the last line; scrolling away while diagrams were still being drawn was not
+  pulled back.
+
+### Only you can judge these
+
+- [ ] **The space around a centred equation**, which is the blank lines you left
+      plus KaTeX's own.
+- [ ] **How the text jumps** when you go into a tall diagram and it becomes a few
+      lines of code.
