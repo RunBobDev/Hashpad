@@ -3453,6 +3453,10 @@ settings snapshotted and restored):
 **Measured after the library updates:** a 400,000-character document built to
 slow the parser down took 9.3 s before and 47 ms now.
 
+**0.8.0 against 0.7.0**, the portable builds in alternating blocks, 15 runs each:
+start-up 52 ms against 54 ms (medians), private memory with one empty document
+167 MB against 164 MB, executable 20.1 MB against 20.0 MB.
+
 **Not tested here:** saving through a symbolic link (this account may not create
 one, so that test is skipped), and a power cut during a save.
 

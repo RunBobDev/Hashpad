@@ -38,13 +38,15 @@ tasks:
   build:
     desc: Build Hashpad.exe into build/bin
     cmds:
-      - wails build
+      # -trimpath in every build: without it the exe carries the path of each
+      # source file on the machine that built it, user name included.
+      - wails build -trimpath
 
   build:portable:
     desc: Build the portable Hashpad.exe into build/bin/portable
     cmds:
       - task: verify:portable-marker
-      - wails build -ldflags "{{.PORTABLE_LDFLAGS}}" -o portable/Hashpad.exe
+      - wails build -trimpath -ldflags "{{.PORTABLE_LDFLAGS}}" -o portable/Hashpad.exe
 
   verify:portable-marker:
     desc: Check that the portable build's -ldflags actually reach the marker
@@ -70,7 +72,7 @@ tasks:
     cmds:
       # `silent` because the command line is the whole of PATH, which is noise
       # in a log and carries the machine's user name through it.
-      - cmd: PATH="{{.NSIS_DIR}};{{.PATH}}" wails build -nsis
+      - cmd: PATH="{{.NSIS_DIR}};{{.PATH}}" wails build -trimpath -nsis
         silent: true
 
   build:all:
