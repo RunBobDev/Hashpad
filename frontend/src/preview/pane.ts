@@ -32,7 +32,7 @@
  * paint the outgoing document.
  */
 import type { EditorView } from '@codemirror/view';
-import { LoadSettings, OpenURL, SaveSettings } from '../../wailsjs/go/app/App';
+import { OpenURL } from '../../wailsjs/go/app/App';
 import { documentDirOf } from '../files/documentops';
 import { confirmOpenLink } from '../ui/confirmdialog';
 import { setTopSourceLineReader, store, topSourceLineChanged } from '../state/appcontext';
@@ -42,6 +42,7 @@ import { onLanguageLoaded } from './codehighlight';
 import { onDiagramsLoaded, renderDiagramsIn } from './diagrams';
 import { onMathLoaded, renderMathIn } from './math';
 import { renderMarkdown } from './render';
+import { persistSettings } from '../settings/live';
 import {
   farEndHeight,
   lineForOffset,
@@ -136,20 +137,6 @@ export function mountPreview(split: HTMLElement, view: EditorView): PreviewHandl
   /** The scroller the user is scrolling, and until when that still counts. */
   let leader: HTMLElement | null = null;
   let leaderUntil = 0;
-
-  /**
-   * Off unless someone turns it on from the console with
-   * `__hashpadSyncDebug = true`. Scroll sync is the one part of this checkpoint
-   * whose inputs are all real geometry, which jsdom cannot supply -- three
-   * rounds of fixes were reasoned from the code rather than measured, and the
-   * first two were real bugs that were not the one being reported. This is the
-   * cheapest way to stop guessing: it prints what the mapping actually saw.
-   */
-  function trace(record: Record<string, unknown>): void {
-    if ((window as unknown as { __hashpadSyncDebug?: boolean }).__hashpadSyncDebug) {
-      console.log('sync', JSON.stringify(record));
-    }
-  }
 
   function clearRenderTimer(): void {
     if (renderTimer === null) return;
@@ -536,7 +523,6 @@ export function mountPreview(split: HTMLElement, view: EditorView): PreviewHandl
     const paneMax = target.scrollHeight - target.clientHeight;
     const to = Math.max(0, Math.min(offsetForLine(list, line) - within, paneMax));
 
-    trace({ dir: 'caret->preview', line, within: Math.round(within), to: Math.round(to) });
     writeTo(target, to);
   }
 
@@ -706,7 +692,6 @@ export function mountPreview(split: HTMLElement, view: EditorView): PreviewHandl
     const editorMax = scroller.scrollHeight - scroller.clientHeight;
     if (editorMax > 0 && scroller.scrollTop >= editorMax - 1) {
       const paneEnd = target.scrollHeight - target.clientHeight;
-      trace({ dir: 'editor->preview', saturated: true, to: paneEnd });
       writeTo(target, paneEnd);
       return;
     }
@@ -714,23 +699,6 @@ export function mountPreview(split: HTMLElement, view: EditorView): PreviewHandl
     const height = view.scrollDOM.getBoundingClientRect().top - view.documentTop;
     const at = sourcePosition(height);
     const to = offsetForLine(list, at);
-    trace({
-      dir: 'editor->preview',
-      height: Math.round(height),
-      line: Number(at.toFixed(2)),
-      to: Math.round(to),
-      paneWas: Math.round(target.scrollTop),
-      paneMax: target.scrollHeight - target.clientHeight,
-      anchors: list.length,
-      // The endpoint anchor and what it was derived from. `endpoints` asks
-      // `sourcePosition` about the far end of the document, which is outside the
-      // rendered viewport by construction, so its line is an estimate off
-      // `contentHeight` -- and every measured anchor past it is discarded. If the
-      // mapping is ever wrong again, these three next to `lines` are what say so.
-      lastAnchor: list[list.length - 1],
-      contentHeight: Math.round(view.contentHeight),
-      lines: view.state.doc.lines,
-    });
     writeTo(target, to);
   }
 
@@ -860,17 +828,6 @@ export function mountPreview(split: HTMLElement, view: EditorView): PreviewHandl
     const scroller = view.scrollDOM;
     const delta =
       view.documentTop + block.top + progress * block.height - scroller.getBoundingClientRect().top;
-    trace({
-      dir: 'preview->editor',
-      paneTop: Math.round(target.scrollTop),
-      line: Number(exact.toFixed(2)),
-      delta: Math.round(delta),
-      editorWas: Math.round(scroller.scrollTop),
-      anchors: list.length,
-      lastAnchor: list[list.length - 1],
-      contentHeight: Math.round(view.contentHeight),
-      lines: doc.lines,
-    });
     writeTo(scroller, scroller.scrollTop + delta);
   }
 
@@ -970,24 +927,10 @@ export function mountPreview(split: HTMLElement, view: EditorView): PreviewHandl
     if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      void persist(ratio);
+      void persistSettings('split-ratio', (settings) => {
+        settings.window.previewSplitRatio = ratio;
+      });
     }, SAVE_DEBOUNCE_MS);
-  }
-
-  /**
-   * Read-modify-write against the whole settings file, the same shape
-   * main.ts's `setThemeMode` and `setToolbarPinned` use -- and with the same
-   * error handling, because the resize the user just did already happened and
-   * a failed disk write must not undo it.
-   */
-  async function persist(ratio: number): Promise<void> {
-    try {
-      const settings = await LoadSettings();
-      settings.window.previewSplitRatio = ratio;
-      await SaveSettings(settings);
-    } catch (error) {
-      console.error('hashpad: failed to persist the preview split ratio', error);
-    }
   }
 
   function beginDrag(event: MouseEvent): void {

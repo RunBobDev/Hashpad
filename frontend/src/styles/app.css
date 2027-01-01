@@ -842,6 +842,11 @@ body {
   --wails-draggable: drag;
 }
 
+/* Reading view, where there is nothing to format. */
+.toolbar[inert] .toolbar__button {
+  opacity: 0.5;
+}
+
 .toolbar__button {
   --wails-draggable: no-drag;
   display: grid;

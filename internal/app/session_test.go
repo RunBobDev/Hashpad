@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,21 @@ func TestRecentFilesAreNewestFirstOnceAndAtMostTen(t *testing.T) {
 		`C:\docs\7.md`, `C:\docs\6.md`, `C:\docs\4.md`, `C:\docs\3.md`, `C:\docs\2.md`}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("recent = %v\nwant     %v", got, want)
+	}
+}
+
+// The same file opened as it is spelled on disk and as someone typed it is one
+// entry (pathKey).
+func TestRecentFilesIgnoreLetterCaseOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("file names differ by case elsewhere")
+	}
+	sessionSettings(t)
+	app := &App{}
+	app.RememberOpened(`C:\Notes\A.md`)
+	got, err := app.RememberOpened(`c:\notes\a.md`)
+	if err != nil || !reflect.DeepEqual(got, []string{`c:\notes\a.md`}) {
+		t.Errorf("recent = %v, %v; want the one file once", got, err)
 	}
 }
 
@@ -194,6 +210,19 @@ func TestSettingsAndSessionWritersDoNotLoseEachOther(t *testing.T) {
 	}
 	if s.Appearance.Theme != "dark" {
 		t.Errorf("theme = %q, want dark", s.Appearance.Theme)
+	}
+}
+
+// A settings file another program is holding reads as an error, not as defaults.
+// A writer that carried on would replace every setting with its default.
+func TestSettingsThatCannotBeReadAreNotWritten(t *testing.T) {
+	path := sessionSettings(t)
+	if err := os.MkdirAll(path, 0o755); err != nil { // a directory: there, and unreadable
+		t.Fatal(err)
+	}
+	_, err := updateSettings(func(*Settings) { t.Error("changed settings that were never read") })
+	if err == nil {
+		t.Error("no error for settings that could not be read")
 	}
 }
 

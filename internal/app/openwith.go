@@ -116,10 +116,12 @@ func resolveFileArgs(args []string, cwd string) []string {
 		// No `arg == ""` guard here, and its absence is deliberate. Wails'
 		// single-instance payload can carry an empty string, and one was
 		// written for it — but mutation testing removed it and nothing broke,
-		// because it could not: Join(cwd, "") is cwd, a directory, which the
-		// IsRegular check below already drops, and with an empty cwd it is ""
-		// again, which os.Stat rejects outright.
-		path := arg
+		// because it could not: it cleans to ".", a directory, which the
+		// IsRegular check below already drops.
+		//
+		// Cleaned even when absolute: `C:/notes/../a.md` names an open tab's
+		// file, and the frontend compares paths as text.
+		path := filepath.Clean(arg)
 		if !filepath.IsAbs(path) {
 			// Join cleans as it goes, so `..\notes\a.md` resolves against cwd
 			// rather than being handed on with the parent segment still in it.

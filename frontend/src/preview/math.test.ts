@@ -129,6 +129,14 @@ describe('rendering math into the sanitised DOM', () => {
     expect(root.querySelectorAll('.katex').length).toBeGreaterThan(0);
   });
 
+  /** KaTeX's own is one dark red, unreadable on a dark background; `.katex-error` alone is not enough. */
+  it('draws an unknown command in the app’s own error colour', async () => {
+    const root = await rendered(placeholders([MATH_INLINE_CLASS, 'x + \\notacommand']));
+
+    expect(root.innerHTML).toContain('var(--syn-code-invalid)');
+    expect(root.innerHTML).not.toContain('#cc0000');
+  });
+
   it('throws without that option, so it is not decoration', () => {
     expect(() => katex.renderToString('\\frac{1}{')).toThrow();
   });

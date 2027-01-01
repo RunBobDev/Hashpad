@@ -14,12 +14,10 @@ func (p *linuxPlatform) SystemThemeIsDark() (bool, error) {
 	return false, ErrNotImplemented
 }
 
-func (p *linuxPlatform) OnSystemThemeChange(fn func(isDark bool)) (func(), error) {
-	return func() {}, ErrNotImplemented
-}
-
-func (p *linuxPlatform) ShowInFileManager(path string) error {
-	return ErrNotImplemented
+// PLATFORM: until this exists, a file in an old encoding is refused rather than
+// opened and damaged.
+func (p *linuxPlatform) DecodeLegacy(raw []byte) (string, string, error) {
+	return "", "", ErrNotImplemented
 }
 
 // PLATFORM: fontconfig's list (fc-list) when Linux support lands.

@@ -57,7 +57,7 @@ const STYLE_WORDS = new Set([
 ]);
 
 export function catalogFonts(fonts: readonly platform.Font[]): FontCatalog {
-  const families = new Set(fonts.map((font) => font.name));
+  const families = new Set(fonts.map((font) => font.name.toLowerCase()));
   const monospaced: string[] = [];
   const other: string[] = [];
   for (const font of [...fonts].sort((a, b) => byName(a.name, b.name))) {
@@ -72,9 +72,19 @@ function isWeightOf(name: string, families: ReadonlySet<string>): boolean {
   const words = name.split(' ');
   for (let end = words.length - 1; end > 0; end--) {
     if (!STYLE_WORDS.has(words[end]!.toLowerCase())) return false;
-    if (families.has(words.slice(0, end).join(' '))) return true;
+    if (families.has(words.slice(0, end).join(' ').toLowerCase())) return true;
   }
   return false;
+}
+
+/** `name` as the lists spell it -- a font setting ignores letter case -- or null. */
+export function listedFont(name: string, catalog: FontCatalog): string | null {
+  return allFonts(catalog).find((font) => font.toLowerCase() === name.toLowerCase()) ?? null;
+}
+
+/** Left out of the lists as one weight of a family in them, so it is installed. */
+export function isFoldedFont(name: string, catalog: FontCatalog): boolean {
+  return isWeightOf(name, new Set(allFonts(catalog).map((font) => font.toLowerCase())));
 }
 
 /** Both lists as one, alphabetical: the preview's dropdown. */

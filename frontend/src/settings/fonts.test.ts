@@ -6,7 +6,7 @@
  * setting cannot carry, and splitting by pitch.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { allFonts, catalogFonts } from './fonts';
+import { allFonts, catalogFonts, isFoldedFont, listedFont } from './fonts';
 
 const proportional = (name: string): { name: string; monospaced: boolean } => ({
   name,
@@ -38,6 +38,16 @@ describe('catalogFonts', () => {
       // Emoji and Variable Text are not weights: they stay.
       other: ['Arial', 'Bahnschrift', 'Segoe UI', 'Segoe UI Emoji', 'Segoe UI Variable Text'],
     });
+  });
+
+  it('finds a font however the setting spells it', () => {
+    const catalog = catalogFonts([proportional('Segoe UI'), proportional('segoe ui light')]);
+
+    expect(catalog.other).toEqual(['Segoe UI']);
+    expect(listedFont('segoe ui', catalog)).toBe('Segoe UI');
+    expect(listedFont('Segoe UI Light', catalog)).toBeNull();
+    expect(isFoldedFont('Segoe UI Light', catalog)).toBe(true);
+    expect(isFoldedFont('Fira Code', catalog)).toBe(false);
   });
 
   /** A weight word alone is a family when nothing it could belong to is listed. */

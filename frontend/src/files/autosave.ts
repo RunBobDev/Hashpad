@@ -36,6 +36,12 @@ let timer: ReturnType<typeof setTimeout> | null = null;
  * which reschedules, and so does anything the user types meanwhile.
  */
 let writing = false;
+/**
+ * Documents whose last autosave failed, which the user has been told once. The
+ * next try is two seconds after the next word, and a message each time would
+ * make the document impossible to type in.
+ */
+const told = new Set<string>();
 
 /**
  * Dirty, and safe to write without asking anyone anything.
@@ -78,9 +84,12 @@ async function run(): Promise<void> {
     // Sequential, not `Promise.all`. These are IPC round trips to one Go
     // process writing to one disk, so there is nothing to win by overlapping
     // them, and a failure part-way through leaves a comprehensible state.
-    // `saveDocument` logs and returns false on a failed write rather than
+    // `saveDocument` reports and returns false on a failed write rather than
     // throwing, so one unwritable file does not abandon the rest.
-    for (const doc of documents) await saveDocument(doc.id);
+    for (const { id } of documents) {
+      if (await saveDocument(id, told.has(id))) told.delete(id);
+      else told.add(id);
+    }
   } finally {
     writing = false;
   }
@@ -97,7 +106,10 @@ async function run(): Promise<void> {
  */
 function schedule(): void {
   const state = store.getState();
-  if (!state.autosave || saveable(state).length === 0) {
+  const waiting = saveable(state);
+  // Saved by hand since, or closed: a new failure is news again.
+  for (const id of told) if (!waiting.some((doc) => doc.id === id)) told.delete(id);
+  if (!state.autosave || waiting.length === 0) {
     cancel();
     return;
   }

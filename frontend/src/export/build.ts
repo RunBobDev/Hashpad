@@ -22,7 +22,7 @@ import { currentText, displayName } from '../files/fileops';
 import { store } from '../state/appcontext';
 import { activeDocument } from '../state/documents';
 import type { LineEnding } from '../state/document';
-import { showNotice } from '../ui/confirmdialog';
+import { showFailure } from '../ui/failure';
 
 export const EXPORT_CLASS = 'export-root';
 
@@ -108,10 +108,7 @@ export async function runExport(what: string, task: () => Promise<void>): Promis
   try {
     await task();
   } catch (error) {
-    console.error(`hashpad: ${what} failed`, error);
-    // Wails rejects a bound call with a bare string, not an Error.
-    const reason = error instanceof Error ? error.message : String(error);
-    await showNotice(`Couldn't ${what}: ${reason}`);
+    await showFailure(what, error);
   } finally {
     busy = false;
   }

@@ -447,12 +447,14 @@ describe('closing', () => {
 
     dialog.querySelector<HTMLButtonElement>('.settings-dialog__close')!.click();
 
-    // **Synchronously**, and that is the whole assertion. The first version of
+    // **Before any timer**, and that is the whole assertion. The first version of
     // this waited on `SaveSettings` through `vi.waitFor`, whose default 1000 ms
     // window is longer than the 300 ms debounce -- so the pending write landed
     // on its own and the test passed with the flush deleted. Mutation testing
     // said so. `persist` starts with a read, so the read having been issued
-    // before any timer could fire is what proves the flush ran.
+    // before any timer could fire is what proves the flush ran. (One turn of
+    // the microtask queue, where `persistSettings` lines its writes up.)
+    await Promise.resolve();
     expect(LoadSettings).toHaveBeenCalled();
 
     await vi.waitFor(() => {
@@ -991,8 +993,9 @@ describe('closeSettings', () => {
 
     closeSettings();
 
-    // Synchronous, for the reason the sibling case in `closing` spells out: the
+    // Before any timer, for the reason the sibling case in `closing` spells out: the
     // 300 ms debounce would land inside a polling window on its own.
+    await Promise.resolve();
     expect(LoadSettings).toHaveBeenCalled();
     expect((await savedSettings()).appearance.accentColor).toBe('#0b0c0d');
   });

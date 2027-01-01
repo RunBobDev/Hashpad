@@ -17,9 +17,9 @@
  */
 import { EditorView } from '@codemirror/view';
 import type { Text } from '@codemirror/state';
-import { LoadSettings, SaveSettings } from '../../wailsjs/go/app/App';
 import { headingLevelAt } from '../editor/marks';
 import { frontMatterClose } from '../preview/rules/frontmatter';
+import { persistSettings } from '../settings/live';
 import { readTopSourceLine, setTopSourceLineListener, store } from '../state/appcontext';
 import { clampOutlineWidth } from '../state/document';
 import { activeDocument } from '../state/documents';
@@ -33,8 +33,11 @@ export interface Heading {
   text: string;
 }
 
-/** ``` or ~~~, three or more, up to three spaces of indent. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+/**
+ * ``` or ~~~, three or more, up to three spaces of indent, then anything. A line
+ * of backticks with another one later on it is inline code, not a fence.
+ */
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
 /** A setext underline: a run of `=` or `-` alone on its line. */
 const SETEXT = /^ {0,3}(=+|-+)\s*$/;
 /** Trailing `#`s, which CommonMark treats as a closing marker, not as text. */
@@ -96,9 +99,9 @@ export function outlineHeadings(doc: Text): Heading[] {
 
     const fenceMatch = FENCE.exec(line);
     if (fence !== null) {
-      // Only a fence of the same character closes one, so ``` inside a ~~~
-      // block stays content.
-      if (fenceMatch && fenceMatch[1]!.startsWith(fence[0]!)) fence = null;
+      // Closed by the same character, at least as many of it, and nothing after:
+      // ```js inside a ```` block is content, and so is ``` inside a ~~~ one.
+      if (fenceMatch?.[1]!.startsWith(fence) && fenceMatch[2]!.trim() === '') fence = null;
       paragraphAbove = null;
       continue;
     }
@@ -471,23 +474,10 @@ export function mountOutline(parent: HTMLElement, view: EditorView): OutlineHand
     if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      void persist(width);
+      void persistSettings('outline-width', (settings) => {
+        settings.window.outlineWidth = width;
+      });
     }, SAVE_DEBOUNCE_MS);
-  }
-
-  /**
-   * Read-modify-write against the whole settings file, the same shape and the
-   * same error handling `preview/pane.ts`'s ratio uses -- the resize the user
-   * just did already happened, and a failed disk write must not undo it.
-   */
-  async function persist(width: number): Promise<void> {
-    try {
-      const settings = await LoadSettings();
-      settings.window.outlineWidth = width;
-      await SaveSettings(settings);
-    } catch (error) {
-      console.error('hashpad: failed to persist the outline width', error);
-    }
   }
 
   function beginDrag(event: MouseEvent): void {

@@ -141,6 +141,10 @@ export function renderMathIn(root: ParentNode, output: MathOutput = 'htmlAndMath
       // KaTeX renders the offending source in red and the document around it
       // keeps working.
       throwOnError: false,
+      // KaTeX writes this colour inline, on a mistake and on an unknown command
+      // alike; its own is one dark red for every theme. Word reads the MathML
+      // and knows no variables, so that keeps it.
+      ...(output === 'mathml' ? {} : { errorColor: 'var(--syn-code-invalid)' }),
       // The security half of the post-sanitise decision above. `\href` and
       // friends stay inert, so nothing KaTeX emits can be a link or carry a
       // class the document chose.

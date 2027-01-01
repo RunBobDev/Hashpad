@@ -66,6 +66,10 @@ vi.mock('../wailsjs/go/app/App', () => ({
   LoadSettings: vi.fn(() => {
     throw new TypeError("Cannot read properties of undefined (reading 'app')");
   }),
+  // Called before it, and the same: one that only rejected would suspend.
+  AssetKey: vi.fn(() => {
+    throw new TypeError("Cannot read properties of undefined (reading 'app')");
+  }),
   ReadFile: vi.fn(),
   RememberOpened: vi.fn(() => Promise.resolve([])),
   RememberTabs: vi.fn(() => Promise.resolve()),

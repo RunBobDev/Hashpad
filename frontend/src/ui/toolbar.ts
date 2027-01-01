@@ -651,6 +651,8 @@ export function mountToolbar(
   function rerender(active: string): void {
     const { index, hadFocus } = currentTabStop(current);
     const next = buildToolbar(pinned, active, index, togglePin);
+    // Reading view's (main.ts).
+    next.toggleAttribute('inert', current.hasAttribute('inert'));
     current.replaceWith(next);
     current = next;
 

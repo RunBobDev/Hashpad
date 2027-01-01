@@ -76,6 +76,15 @@ describe('outlineHeadings', () => {
     ]);
   });
 
+  it('closes a fence only on a bare line of as many marks', () => {
+    expect(shape(['````md', '```js', '# hidden', '```', '# hidden', '````', '# Real'])).toEqual([
+      '1:7:Real',
+    ]);
+    expect(shape(['```', '```js', '# hidden', '```', '# Real'])).toEqual(['1:5:Real']);
+    // Inline code that fills a line opens nothing.
+    expect(shape(['```not a fence```', '# Real'])).toEqual(['1:2:Real']);
+  });
+
   /** An unclosed fence swallows the rest of the document, which is what a renderer does too. */
   it('treats an unclosed fence as running to the end', () => {
     expect(shape(['# Real', '```', '# never closed'])).toEqual(['1:1:Real']);

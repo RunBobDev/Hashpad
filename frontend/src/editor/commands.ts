@@ -37,6 +37,7 @@ export type MarkdownCommand = (state: EditorState) => TransactionSpec | null;
  */
 export function toEditorCommand(command: MarkdownCommand): Command {
   return (view) => {
+    if (view.state.readOnly) return false;
     const spec = command(view.state);
     if (!spec) return false;
     view.dispatch(spec);
@@ -210,8 +211,8 @@ function toggleLinePrefix(options: {
   /**
    * A different marker from the same family that already occupies the slot
    * this prefix wants, and so should be replaced rather than prefixed
-   * alongside it -- e.g. a plain bullet when a task marker is wanted, or a
-   * different heading level when this one is wanted. Left unset where no
+   * alongside it -- e.g. a bullet when a number is wanted, or a different
+   * heading level when this one is wanted. Left unset where no
    * such ambiguity exists: a bullet and a blockquote marker, for instance,
    * can coexist on the same line (a quoted list item), so blockquote has
    * nothing to replace.
@@ -237,8 +238,14 @@ function toggleLinePrefix(options: {
    *   rewriting it as `- ` discards the checked state.
    */
   regenerate?: (lineText: string) => boolean;
+  /**
+   * Whether blank lines among the selected ones get the prefix too. Only a
+   * quote wants it, because a blank line without a `>` ends the quote; a list
+   * would gain an empty item between every two paragraphs.
+   */
+  blankLines?: boolean;
 }): MarkdownCommand {
-  const { detect, format, conflict, regenerate = () => false } = options;
+  const { detect, format, conflict, regenerate = () => false, blankLines = false } = options;
 
   return (state) => {
     const ranges = state.selection.ranges;
@@ -254,7 +261,10 @@ function toggleLinePrefix(options: {
       const toLine = state.doc.lineAt(range.to).number;
       for (let n = fromLine; n <= toLine; n++) lineNumbers.add(n);
     }
-    const lines = [...lineNumbers].sort((a, b) => a - b).map((n) => state.doc.line(n));
+    const selected = [...lineNumbers].sort((a, b) => a - b).map((n) => state.doc.line(n));
+    const filled = selected.filter((line) => line.text.trim() !== '');
+    // Nothing but blank lines: the prefix is being put down to type after.
+    const lines = blankLines || filled.length === 0 ? selected : filled;
 
     const own = lines.map((line) => detect(line.text));
 
@@ -620,6 +630,7 @@ export const COMMANDS = {
   bulletList: toggleLinePrefix({
     detect: bulletOrTaskAt,
     format: () => '- ',
+    conflict: (text) => blockPrefixAt(text, 'numberedList'),
     // Normalise `*` and `+` to `-`, since CommonMark starts a new list at a
     // change of bullet character -- but never rewrite a task, which would
     // throw away its checked state.
@@ -628,6 +639,7 @@ export const COMMANDS = {
   numberedList: toggleLinePrefix({
     detect: (text) => blockPrefixAt(text, 'numberedList'),
     format: (index) => `${index + 1}. `,
+    conflict: bulletOrTaskAt,
     // The marker encodes a position, so a line already carrying a number
     // still has to be rewritten -- unconditionally, unlike bulletList.
     regenerate: () => true,
@@ -640,11 +652,12 @@ export const COMMANDS = {
   taskList: toggleLinePrefix({
     detect: (text) => blockPrefixAt(text, 'taskList'),
     format: () => '- [ ] ',
-    conflict: (text) => blockPrefixAt(text, 'bulletList'),
+    conflict: (text) => blockPrefixAt(text, 'bulletList') ?? blockPrefixAt(text, 'numberedList'),
   }),
   blockquote: toggleLinePrefix({
     detect: (text) => blockPrefixAt(text, 'blockquote'),
     format: () => '> ',
+    blankLines: true,
   }),
   heading1: toggleHeading(1),
   heading2: toggleHeading(2),

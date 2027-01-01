@@ -263,14 +263,15 @@ func (w *watcher) check(f *watchedFile) {
 		w.emit(fileDeletedEvent, f.path)
 		return
 	}
-	content, enc, ending, mixed := Decode(raw)
-	w.emit(fileChangedEvent, FileContents{
-		Path:       f.path,
-		Content:    content,
-		Encoding:   enc,
-		LineEnding: ending,
-		Mixed:      mixed,
-	})
+	contents, err := Decode(raw)
+	if err != nil {
+		// Something that is not text was written over it. For the document that
+		// is the same as gone: the buffer is the only copy of the text left.
+		w.emit(fileDeletedEvent, f.path)
+		return
+	}
+	contents.Path = f.path
+	w.emit(fileChangedEvent, contents)
 }
 
 // pathKey is how paths are compared. Windows filenames are case-insensitive,

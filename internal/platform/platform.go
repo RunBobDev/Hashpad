@@ -15,12 +15,10 @@ type Platform interface {
 	// manual setting (SPEC §6.12).
 	SystemThemeIsDark() (bool, error)
 
-	// OnSystemThemeChange registers fn for live theme-change notifications and
-	// returns a function that stops watching.
-	OnSystemThemeChange(fn func(isDark bool)) (stop func(), err error)
-
-	// ShowInFileManager reveals path in the OS file manager.
-	ShowInFileManager(path string) error
+	// DecodeLegacy converts text from before UTF-8 and names the encoding it
+	// assumed. Nothing in such a file says which one it is, so it is a guess. An
+	// error means the bytes are not text in it.
+	DecodeLegacy(raw []byte) (text, encoding string, err error)
 
 	// InstalledFonts lists the installed font families text can use, sorted,
 	// for the settings dialog's font dropdowns. An error means "no list": the

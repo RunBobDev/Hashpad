@@ -21,24 +21,26 @@
  */
 import type { Text } from '@codemirror/state';
 import { ReadFile, ShowOpenDialog, ShowSaveDialog, WriteFile } from '../../wailsjs/go/app/App';
-import { openDocumentInNewTab } from './documentops';
+import {
+  documentDirOf,
+  findOpenFile,
+  openDocumentInNewTab,
+  type FileContentsLike,
+} from './documentops';
 import { rememberOpened } from './recent';
-import { confirmOverwrite, type SaveChoice } from '../ui/confirmdialog';
+import { confirmOverwrite, showNotice, type SaveChoice } from '../ui/confirmdialog';
+import { failureReason, showFailure } from '../ui/failure';
 import { isDirty, type Document, type Encoding, type LineEnding } from '../state/document';
 import { getEditorView, store } from '../state/appcontext';
 
+/** A path's last part. Both separators: Windows paths, and a Linux port's. */
+export function fileName(path: string): string {
+  return path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1);
+}
+
 /** Basename of a path, or `Untitled` for a document never saved to disk. */
 export function displayName(doc: Document): string {
-  if (doc.filePath === null) return 'Untitled';
-
-  // Split on both separators: `ShowOpenDialog`/`ShowSaveDialog` always return
-  // native Windows paths in this app, but the pure-function unit tests (and a
-  // possible future Linux port) exercise POSIX paths too.
-  const parts = doc.filePath.split(/[\\/]/);
-  // split() on a non-empty string always yields at least one element, so pop()
-  // only returns undefined for an empty array — unreachable here. The `??`
-  // fallback exists purely to satisfy noUncheckedIndexedAccess.
-  return parts.pop() ?? doc.filePath;
+  return doc.filePath === null ? 'Untitled' : fileName(doc.filePath);
 }
 
 /**
@@ -107,27 +109,52 @@ export function markSaved(
 }
 
 /**
+ * What to tell the user about files read from an old encoding, or '' when none
+ * was. Said when a file is opened, and not again when the last tabs are
+ * restored.
+ */
+export function convertedNote(files: readonly FileContentsLike[]): string {
+  const converted = files.filter((file) => file.convertedFrom);
+  if (converted.length === 0) return '';
+  const names = converted.map((file) => `${fileName(file.path)} (${file.convertedFrom})`);
+  return (
+    `Opened from an older text format:\n\n${names.join('\n')}\n\n` +
+    'Saving stores it as UTF-8, which every modern program can read. ' +
+    'If some letters look wrong, close it without saving.'
+  );
+}
+
+/**
  * Reads each path and gives it a tab. One unreadable file is skipped rather
  * than abandoning the rest -- with a multi-select or a multi-file drop, the
- * others are still perfectly openable.
+ * others are still perfectly openable. What went wrong is said once, at the
+ * end, in one message.
  *
  * Split out of `openFiles` so the dialog and the drop (`ui/filedrop.ts`) share
  * one implementation of "turn these paths into tabs". The two differ only in
  * where the paths come from, and that difference is the caller's business.
  */
 export async function openPaths(paths: readonly string[]): Promise<void> {
+  const failures: string[] = [];
+  const opened: FileContentsLike[] = [];
   for (const path of paths) {
     let contents;
     try {
       contents = await ReadFile(path);
     } catch (error) {
       console.error(`hashpad: failed to read ${path}`, error);
+      failures.push(`Couldn't open ${fileName(path)}: ${failureReason(error)}`);
       continue;
     }
 
     openDocumentInNewTab(contents);
+    opened.push(contents);
     void rememberOpened(contents.path);
   }
+
+  const message = [failures.join('\n'), convertedNote(opened)].filter((part) => part !== '');
+  // Not awaited: start-up goes on behind it (session.ts).
+  if (message.length > 0) void showNotice(message.join('\n\n'));
 }
 
 /**
@@ -140,7 +167,7 @@ export async function openFiles(): Promise<void> {
   try {
     paths = await ShowOpenDialog();
   } catch (error) {
-    console.error('hashpad: open dialog failed', error);
+    await showFailure('show the Open window', error);
     return;
   }
 
@@ -160,9 +187,10 @@ export async function openFiles(): Promise<void> {
  * Returns false whenever the file did not end up written — an unknown id, a
  * cancelled Save As, or a rejected write. Callers use the return value to
  * decide whether it is safe to treat the document as no-longer-dirty, so a
- * failed write must never report true.
+ * failed write must never report true. The user is told why, unless `quiet`:
+ * autosave has said it already.
  */
-export async function saveDocument(id: string): Promise<boolean> {
+export async function saveDocument(id: string, quiet = false): Promise<boolean> {
   let doc = findDocument(id);
   if (!doc) return false;
   if (doc.filePath === null) return saveDocumentAs(id);
@@ -190,7 +218,9 @@ export async function saveDocument(id: string): Promise<boolean> {
   try {
     await WriteFile(doc.filePath, snapshot.toString(), doc.encoding, doc.lineEnding);
   } catch (error) {
-    console.error(`hashpad: failed to save ${doc.filePath}`, error);
+    if (quiet) console.error(`hashpad: failed to save ${doc.filePath}`, error);
+    // Not awaited: autosave has other documents to get to.
+    else void showFailure(`save ${displayName(doc)}`, error);
     return false;
   }
 
@@ -217,12 +247,22 @@ export async function saveDocumentAs(id: string): Promise<boolean> {
 
   let path: string;
   try {
-    path = await ShowSaveDialog(displayName(doc));
+    path = await ShowSaveDialog(displayName(doc), documentDirOf(doc.filePath));
   } catch (error) {
-    console.error('hashpad: save dialog failed', error);
+    await showFailure('show the Save As window', error);
     return false;
   }
   if (path === '') return false;
+
+  // Two tabs over one file are two texts, and whichever is saved last wins.
+  const other = findOpenFile(path);
+  if (other !== undefined && other.id !== id) {
+    await showNotice(
+      `${displayName(other)} is open in another tab, so it was not replaced.\n\n` +
+        'Close that tab first, or save under another name.',
+    );
+    return false;
+  }
 
   // Same reasoning as saveDocument: capture the snapshot once, before the
   // WriteFile round trip, and use that exact snapshot for both the bytes
@@ -231,7 +271,7 @@ export async function saveDocumentAs(id: string): Promise<boolean> {
   try {
     await WriteFile(path, snapshot.toString(), doc.encoding, doc.lineEnding);
   } catch (error) {
-    console.error(`hashpad: failed to save ${path}`, error);
+    await showFailure(`save ${fileName(path)}`, error);
     return false;
   }
 

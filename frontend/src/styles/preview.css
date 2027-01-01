@@ -555,30 +555,10 @@ span.preview-math-display > .katex-display {
   margin: 0;
 }
 
-/*
- * A malformed expression. KaTeX renders the offending source in place and marks
- * it `.katex-error`; its own stylesheet colours that with a hard-coded `#cc0000`
- * that neither theme asked for and that fails contrast on the dark background.
- *
- * Pointed at `--syn-code-invalid`, the token `.preview-error` already uses --
- * variables.css:144 records that `--bg-danger` was weighed for that card and
- * rejected -- so a broken equation and a broken render look like the same kind
- * of problem, in both themes.
- */
+/* A malformed expression: KaTeX leaves the source in place, in the colour
+   `preview/math.ts` gives it. */
 .preview-pane .katex-error,
 .cm-live-drawn .katex-error {
-  /*
-   * **`!important`, and it is the only thing that works here.** KaTeX does not
-   * style this in its stylesheet -- there is no `.katex-error` rule in
-   * `katex.min.css` at all. It writes `style="color:#cc0000"` onto the element
-   * from JavaScript, and an inline declaration beats every selector in the
-   * cascade however specific.
-   *
-   * Worth overriding rather than living with: that red is fixed in both themes,
-   * and on the dark pane's --bg-editor it measures about 3.4:1 -- below AA for
-   * text, in the one place the reader most needs to read.
-   */
-  color: var(--syn-code-invalid) !important;
   font-family: var(--font-editor);
 }
 

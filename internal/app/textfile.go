@@ -2,12 +2,19 @@ package app
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"slices"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
+
+	"hashpad/internal/platform"
 )
 
-// Encoding is a text encoding Hashpad can read and write. SPEC §6.4 limits the
-// set to these three deliberately; anything else round-trips as UTF-8 bytes.
+// Encoding is a text encoding Hashpad can write. SPEC §6.4 limits the set to
+// these three deliberately; text in any other encoding is converted to UTF-8
+// (see FileContents.ConvertedFrom).
 type Encoding string
 
 const (
@@ -35,7 +42,13 @@ const (
 var (
 	bomUTF8    = []byte{0xEF, 0xBB, 0xBF}
 	bomUTF16LE = []byte{0xFF, 0xFE}
+	bomUTF16BE = []byte{0xFE, 0xFF}
 )
+
+// errNotText refuses bytes the editor could not hold without losing some: a
+// picture, a program, or a text file cut short. Opening one anyway and saving
+// it is how the file is destroyed.
+var errNotText = errors.New("it is not a text file, or it is damaged")
 
 // PLATFORM: when a file has no line ending to detect, we have to pick one.
 // CRLF matches the untitled-document default so a one-line file doesn't change
@@ -43,26 +56,28 @@ var (
 const defaultLineEnding = LineEndingCRLF
 
 // Decode converts raw file bytes into the LF-normalised UTF-8 string the editor
-// holds, and reports what it found so Encode can put it back.
+// holds, and reports what it found so Encode can put it back. Path is the
+// caller's to fill in.
 //
 // The buffer is always LF because mixing CRLF into a CodeMirror document makes
 // column counts and every formatting command's offset arithmetic wrong.
-func Decode(raw []byte) (string, Encoding, LineEnding, bool) {
-	enc, body := detectEncoding(raw)
-
-	var text string
-	if enc == EncodingUTF16LE {
-		text = decodeUTF16LE(body)
-	} else {
-		text = string(body)
+func Decode(raw []byte) (FileContents, error) {
+	text, enc, from, err := decodeText(raw)
+	if err != nil {
+		return FileContents{}, err
 	}
-
 	ending, mixed := detectLineEnding(text)
-	return strings.ReplaceAll(text, "\r\n", "\n"), enc, ending, mixed
+	return FileContents{
+		Content:       strings.ReplaceAll(text, "\r\n", "\n"),
+		Encoding:      enc,
+		LineEnding:    ending,
+		Mixed:         mixed,
+		ConvertedFrom: from,
+	}, nil
 }
 
 // Encode is the exact inverse of Decode: same encoding, same line ending, so an
-// untouched file saves back byte-identical.
+// untouched file saves back byte-identical -- unless it was converted.
 func Encode(text string, enc Encoding, ending LineEnding) []byte {
 	if ending == LineEndingCRLF {
 		text = strings.ReplaceAll(text, "\n", "\r\n")
@@ -78,27 +93,54 @@ func Encode(text string, enc Encoding, ending LineEnding) []byte {
 	}
 }
 
-// detectEncoding returns the encoding and the body with any BOM removed.
-func detectEncoding(raw []byte) (Encoding, []byte) {
+// decodeText returns raw's text, the encoding it will be saved in, and -- when
+// that is not the one it was read from -- the name of the one it was.
+//
+// Text has to be valid UTF-8 to reach the editor whole: it crosses to the
+// frontend as JSON, which replaces every invalid byte.
+func decodeText(raw []byte) (text string, enc Encoding, from string, err error) {
 	switch {
 	case bytes.HasPrefix(raw, bomUTF8):
-		return EncodingUTF8BOM, raw[len(bomUTF8):]
+		body := raw[len(bomUTF8):]
+		if !utf8.Valid(body) {
+			return "", "", "", errNotText
+		}
+		return string(body), EncodingUTF8BOM, "", nil
 	case bytes.HasPrefix(raw, bomUTF16LE):
-		return EncodingUTF16LE, raw[len(bomUTF16LE):]
-	default:
-		// Invalid UTF-8 lands here too, and that is deliberate: Go strings carry
-		// invalid bytes intact, so the round trip stays lossless. Guessing at
-		// Windows-1252 would corrupt files we cannot actually identify.
-		return EncodingUTF8, raw
+		text, err = decodeUTF16(raw[len(bomUTF16LE):], binary.LittleEndian)
+		return text, EncodingUTF16LE, "", err
+	case bytes.HasPrefix(raw, bomUTF16BE):
+		text, err = decodeUTF16(raw[len(bomUTF16BE):], binary.BigEndian)
+		return text, EncodingUTF8, "UTF-16 BE", err
+	case utf8.Valid(raw):
+		return string(raw), EncodingUTF8, "", nil
+	case bytes.IndexByte(raw, 0) >= 0:
+		// No old text encoding uses a zero byte, and nearly every other kind of
+		// file does.
+		return "", "", "", errNotText
 	}
+	text, from, err = platform.Current().DecodeLegacy(raw)
+	if err != nil {
+		return "", "", "", errNotText
+	}
+	return text, EncodingUTF8, from, nil
 }
 
-func decodeUTF16LE(body []byte) string {
-	units := make([]uint16, 0, len(body)/2)
-	for i := 0; i+1 < len(body); i += 2 {
-		units = append(units, uint16(body[i])|uint16(body[i+1])<<8)
+func decodeUTF16(body []byte, order binary.ByteOrder) (string, error) {
+	if len(body)%2 != 0 {
+		return "", errNotText
 	}
-	return string(utf16.Decode(units))
+	units := make([]uint16, len(body)/2)
+	for i := range units {
+		units[i] = order.Uint16(body[2*i:])
+	}
+	runes := utf16.Decode(units)
+	// Half a surrogate pair decodes to a replacement character, which is the one
+	// thing that does not encode back to what it was.
+	if !slices.Equal(utf16.Encode(runes), units) {
+		return "", errNotText
+	}
+	return string(runes), nil
 }
 
 func encodeUTF16LE(text string) []byte {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/rand"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,17 @@ import (
 // request for a file on disk reaches Go without relaxing the CSP: the request
 // is same-origin, so `img-src 'self'` already covers it.
 const assetRoute = "/__hashpad/asset"
+
+// assetKey is in every address Hashpad writes for this route, and new on every
+// launch, so a document cannot write one itself. Raw HTML is allowed in a
+// document, and without the key `<img src="/__hashpad/asset?dir=\\host\share...">`
+// made Windows connect to that host as soon as the file was shown.
+var assetKey = rand.Text()
+
+// AssetKey gives the frontend the key (preview/rules/images.ts).
+func (a *App) AssetKey() string {
+	return assetKey
+}
 
 // imageExtensions is a deliberate allow-list. Without it this route is a
 // general local-file reader that any opened document could aim at its own
@@ -32,8 +44,7 @@ var imageExtensions = map[string]bool{
 // was byte-identical either way, the webview cache could then hold the wrong
 // result for the rest of the session. Putting the directory in the query fixes
 // the cache problem as a side effect: different folders now mean different
-// URLs. It is no weaker security-wise -- the frontend was always the source of
-// this string, and every check below still runs on it.
+// URLs. Only the frontend can name one: see assetKey.
 //
 // This is the one place path traversal is rejected (design §5.7). Every check
 // below is lexical and runs before any filesystem access.
@@ -66,6 +77,11 @@ func AssetHandler() http.Handler {
 		}
 		if r.URL.Path != assetRoute {
 			http.NotFound(w, r)
+			return
+		}
+
+		if r.URL.Query().Get("key") != assetKey {
+			http.Error(w, "", http.StatusForbidden)
 			return
 		}
 

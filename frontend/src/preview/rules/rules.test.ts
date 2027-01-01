@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from '../render';
-import { ASSET_ROUTE } from './images';
+import { ASSET_ROUTE, setAssetKey } from './images';
 import { MATH_DISPLAY_CLASS, MATH_INLINE_CLASS } from './math';
 import { DIAGRAM_CLASS } from './mermaid';
 
@@ -196,9 +196,12 @@ describe('task lists', () => {
 
 describe('images', () => {
   it('rewrites a relative path to the asset route', () => {
+    setAssetKey('k&1');
     const { doc } = render('![alt](assets/pic.png)\n');
     const img = doc.querySelector('img');
-    expect(img?.getAttribute('src')).toBe(`${ASSET_ROUTE}?dir=C%3A%5Cdocs&path=assets%2Fpic.png`);
+    expect(img?.getAttribute('src')).toBe(
+      `${ASSET_ROUTE}?dir=C%3A%5Cdocs&path=assets%2Fpic.png&key=k%261`,
+    );
     expect(img?.getAttribute('alt')).toBe('alt');
   });
 

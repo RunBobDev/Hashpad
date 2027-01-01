@@ -56,6 +56,7 @@ export namespace app {
 	    encoding: string;
 	    lineEnding: string;
 	    mixed: boolean;
+	    convertedFrom: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileContents(source);
@@ -68,6 +69,7 @@ export namespace app {
 	        this.encoding = source["encoding"];
 	        this.lineEnding = source["lineEnding"];
 	        this.mixed = source["mixed"];
+	        this.convertedFrom = source["convertedFrom"];
 	    }
 	}
 	export class FilesSettings {

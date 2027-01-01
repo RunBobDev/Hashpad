@@ -40,7 +40,7 @@ import {
   switchToDocument,
 } from './documentops';
 
-vi.mock('../ui/confirmdialog', () => ({ confirmSave: vi.fn() }));
+vi.mock('../ui/confirmdialog', () => ({ confirmSave: vi.fn(), showNotice: vi.fn() }));
 vi.mock('../../wailsjs/go/app/App', () => ({
   ConfirmQuit: vi.fn(),
   LoadSettings: vi.fn(),
@@ -1100,6 +1100,7 @@ describe('reopenLastClosed', () => {
       encoding: 'utf-8',
       lineEnding: 'lf',
       mixed: false,
+      convertedFrom: '',
     });
 
     await reopenLastClosed();
@@ -1220,6 +1221,16 @@ describe('opening a file that is already open', () => {
     openDocumentInNewTab(contents);
 
     expect(store.getState().documents).toHaveLength(1);
+  });
+
+  it('ignores letter case in a Windows path, and only there', () => {
+    openDocumentInNewTab({ ...contents, path: 'C:\\Notes\\a.md' });
+    openDocumentInNewTab({ ...contents, path: 'c:\\notes\\A.md' });
+    expect(store.getState().documents).toHaveLength(1);
+
+    openDocumentInNewTab({ ...contents, path: '/home/a.md' });
+    openDocumentInNewTab({ ...contents, path: '/home/A.md' });
+    expect(store.getState().documents).toHaveLength(3);
   });
 
   it('switches to the tab that already holds it', () => {

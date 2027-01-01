@@ -3,6 +3,8 @@
 import {platform} from '../models';
 import {app} from '../models';
 
+export function AssetKey():Promise<string>;
+
 export function ClearRecent():Promise<Array<string>>;
 
 export function ClosePrint():Promise<void>;
@@ -51,7 +53,7 @@ export function ShowOpenDialog():Promise<Array<string>>;
 
 export function ShowPrintDialog():Promise<void>;
 
-export function ShowSaveDialog(arg1:string):Promise<string>;
+export function ShowSaveDialog(arg1:string,arg2:string):Promise<string>;
 
 export function ShowWindow():Promise<void>;
 

@@ -51,10 +51,17 @@ func main() {
 	cwd, _ := os.Getwd()
 	application.OpenFromCommandLine(os.Args[1:], cwd)
 
+	window := app.SavedWindow()
+	startState := options.Normal
+	if window.Maximized {
+		startState = options.Maximised
+	}
+
 	err := wails.Run(&options.App{
-		Title:  "Hashpad",
-		Width:  1000,
-		Height: 700,
+		Title:            "Hashpad",
+		Width:            window.Width,
+		Height:           window.Height,
+		WindowStartState: startState,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 			// Relative image paths in the preview resolve here (design §5.7).
@@ -67,8 +74,8 @@ func main() {
 		// native OS frame/menu cannot do, so the window is frameless and the
 		// chrome is HTML (frontend/src/ui/menubar.ts).
 		Frameless: true,
-		MinWidth:  480,
-		MinHeight: 320,
+		MinWidth:  app.MinWindowWidth,
+		MinHeight: app.MinWindowHeight,
 		// SPEC §6.4: dropping a file on the window opens it in a tab. This has
 		// to come from Wails rather than a DOM `drop` listener, because the
 		// webview hands JavaScript `File` objects with no filesystem path --

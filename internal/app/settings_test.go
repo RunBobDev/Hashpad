@@ -75,16 +75,17 @@ func TestLoadSettingsFromMalformedFileBacksUpAndFallsBack(t *testing.T) {
 }
 
 // A directory where settings.json should be is unreadable but is not
-// "not found", so it takes a different branch. It must still not brick the app.
-func TestLoadSettingsFromUnreadablePathReturnsDefaults(t *testing.T) {
+// "not found". The defaults come back, so there is something to start with, and
+// so does the error, so nobody writes them over the file.
+func TestLoadSettingsFromUnreadablePathReturnsDefaultsAndAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.Mkdir(path, 0o755); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
 	got, err := LoadSettingsFrom(path)
-	if err != nil {
-		t.Fatalf("an unreadable settings path must not return an error, got %v", err)
+	if err == nil {
+		t.Error("an unreadable settings path returned no error, so a writer would take the defaults for the file")
 	}
 	if !reflect.DeepEqual(got, DefaultSettings()) {
 		t.Errorf("got %+v, want defaults", got)

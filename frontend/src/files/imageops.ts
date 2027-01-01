@@ -13,9 +13,10 @@
 import type { EditorView } from '@codemirror/view';
 import { SaveClipboardImage, SaveDroppedImage } from '../../wailsjs/go/app/App';
 import { confirmSaveForImage } from '../ui/confirmdialog';
+import { showFailure } from '../ui/failure';
 import type { Document } from '../state/document';
 import { store } from '../state/appcontext';
-import { saveActiveAs } from './fileops';
+import { fileName, saveActiveAs } from './fileops';
 
 /**
  * Extensions the drop path accepts, matching Go's `imageExtensions` allow-list.
@@ -201,7 +202,7 @@ export function pasteImage(view: EditorView, event: ClipboardEvent): boolean {
 
   event.preventDefault();
   const documentId = store.getState().activeDocumentId;
-  if (documentId === null) return true;
+  if (documentId === null || view.state.readOnly) return true;
 
   pasteForTests = (async () => {
     try {
@@ -211,7 +212,7 @@ export function pasteImage(view: EditorView, event: ClipboardEvent): boolean {
       const relative = await SaveClipboardImage(path, await toBase64(file));
       insertMarkdown(view, documentId, imageMarkdown(relative));
     } catch (error) {
-      console.error('hashpad: failed to save the pasted image', error);
+      await showFailure('add the image', error);
     }
   })();
 
@@ -243,7 +244,8 @@ export async function dropImages(
   at?: number,
 ): Promise<void> {
   const documentId = store.getState().activeDocumentId;
-  if (documentId === null) return;
+  // Read-only is reading view, where there is no caret to put an image at.
+  if (documentId === null || view.state.readOnly) return;
 
   // Once, before the loop. Three dropped images must not mean three save
   // prompts -- and after the first save the document has a path anyway, so the
@@ -261,7 +263,7 @@ export async function dropImages(
       // on the same spot in reverse.
       if (position !== undefined) position += markdown.length;
     } catch (error) {
-      console.error(`hashpad: failed to add ${source}`, error);
+      await showFailure(`add ${fileName(source)}`, error);
     }
   }
 }

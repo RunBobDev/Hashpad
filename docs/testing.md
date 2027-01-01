@@ -92,7 +92,7 @@ Automation cannot drive a real OS-level drag gesture, real horizontal scroll phy
 
 ## Checkpoint D manual checks
 
-Automation cannot drive a real Windows theme change, a real cold-start paint, or (per Task 5's own investigation, recorded in `.superpowers/sdd/task-5-report.md`) fully exercise CodeMirror's async grammar-loading path under jsdom, so the following need a human running `build/bin/Hashpad.exe`.
+Automation cannot drive a real Windows theme change, a real cold-start paint, or fully exercise CodeMirror's async grammar-loading path under jsdom, so the following need a human running `build/bin/Hashpad.exe`.
 
 - [ ] With Hashpad running, switch the Windows theme (Settings > Personalization > Colors > Choose your mode) and confirm the app's own theme follows within about a second -- Hashpad re-reads the system theme on window focus (SPEC §6.12's deviation, recorded in the plan's self-review: this is focus-triggered, not a live OS event subscription, so switching the theme while Hashpad is the focused window and waiting won't update it until you focus away and back).
 - [ ] Set the Windows theme to Dark, fully close Hashpad, then relaunch it, and confirm there is no flash of a light-themed window before the dark theme applies (a flash means the theme is being applied after first paint rather than before it).
@@ -2790,13 +2790,14 @@ filming the modes that were actually reported.
 ### How to measure scrolling for real
 
 ```
-task build:probe
-./scripts/scroll-film.ps1 -Doc <a long .md> -Mode split -WheelAt 0.25 -Out split.png
+task build
+./scripts/scroll-film.ps1 -Doc <a long .md> -WheelAt 0.25 -Out split.png
 python scripts/scroll-film.py split.png
 ```
 
-The probe build (`ui/scrollprobe.ts`) adds hidden mode chords; the script drives
-it with OS-level wheel input and films a strip of the screen at ~60 fps; the
+It films the view the file opens in, so pick that in Settings
+(Existing documents open in) first. The script
+turns the wheel with OS-level input and films a strip of the screen at ~60 fps; the
 analysis reports distance travelled and every frame that moved against the
 direction of travel. `-WheelAt`/`-FilmAt` pick the side to scroll and to film
 (in split, ~0.25 is the editor and ~0.8 the preview). It moves the real mouse.

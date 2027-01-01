@@ -24,12 +24,20 @@
  * which does its own save, so a held copy would be stale the moment the user
  * touched it and would put the old theme back on the next keystroke elsewhere.
  */
-import { LoadSettings, SaveSettings } from '../../wailsjs/go/app/App';
+import { LoadSettings } from '../../wailsjs/go/app/App';
 import type { app } from '../../wailsjs/go/models';
 import { applyAccent, applyDarkStyle, isDarkStyle, isValidAccent } from '../theme/theme';
 import { applyTypography } from '../settings/typography';
-import { allFonts, loadFontCatalog, NO_FONTS, type FontCatalog } from '../settings/fonts';
 import {
+  allFonts,
+  isFoldedFont,
+  listedFont,
+  loadFontCatalog,
+  NO_FONTS,
+  type FontCatalog,
+} from '../settings/fonts';
+import {
+  persistSettings,
   setAutosaveDelaySetting,
   setAutosaveSetting,
   setBehaviourSetting,
@@ -106,7 +114,7 @@ function coalesce(delayMs: number): Coalescer {
     // read-modify-writes against the same file lose whichever finishes first.
     const mutators = [...pending.values()];
     pending.clear();
-    void persist((settings) => {
+    void persistSettings('settings-dialog', (settings) => {
       for (const mutate of mutators) mutate(settings);
     });
   };
@@ -119,23 +127,6 @@ function coalesce(delayMs: number): Coalescer {
     },
     flush: run,
   };
-}
-
-/**
- * Reads settings fresh, applies `mutate`, and writes them back.
- *
- * A failed disk write is logged rather than thrown, the same as every other
- * setter: it means the choice will not survive a restart, not that it silently
- * did not apply -- the apply already happened, on screen, before this ran.
- */
-async function persist(mutate: (settings: app.Settings) => void): Promise<void> {
-  try {
-    const settings = await LoadSettings();
-    mutate(settings);
-    await SaveSettings(settings);
-  } catch (err) {
-    console.error('hashpad: failed to persist a settings change', err);
-  }
 }
 
 const SHORT_HEX = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
@@ -247,8 +238,11 @@ function fontControl(
   const element = document.createElement('select');
   element.className = 'settings-dialog__control';
   // Kept and selected, so opening Settings never changes the font by itself.
-  if (!every.includes(current)) {
-    element.append(fontOption(current, current === '' ? 'Default' : `${current} (not installed)`));
+  const listed = listedFont(current, fonts);
+  if (listed === null) {
+    const missing = current !== '' && !isFoldedFont(current, fonts);
+    const label = current === '' ? 'Default' : current;
+    element.append(fontOption(current, missing ? `${label} (not installed)` : label));
   }
   if (monospacedFirst) {
     for (const [label, names] of [

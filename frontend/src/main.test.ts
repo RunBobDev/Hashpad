@@ -74,6 +74,7 @@ vi.mock('../wailsjs/runtime/runtime', () => ({
 }));
 
 vi.mock('../wailsjs/go/app/App', () => ({
+  AssetKey: vi.fn(() => Promise.resolve('key')),
   // files/diskwatch.ts tells Go the open paths at mount and on every change,
   // and chains .catch on the result, so this has to resolve.
   SetWatchedFiles: vi.fn(async () => {}),
@@ -303,9 +304,9 @@ describe('toolbar.pin: / toolbar.unpin: commands', () => {
   it('persists the updated pinned list through SaveSettings', async () => {
     emit('toolbar.pin:highlight');
 
-    await vi.waitFor(() => expect(SaveSettings).toHaveBeenCalled());
-    const saved = vi.mocked(SaveSettings).mock.calls[0]![0];
-    expect(saved.toolbar.pinned).toContain('highlight');
+    await vi.waitFor(() => {
+      expect(vi.mocked(SaveSettings).mock.lastCall?.[0].toolbar.pinned).toContain('highlight');
+    });
   });
 
   // Same ordering and error handling as setThemeMode: the visible change
@@ -406,6 +407,7 @@ describe('tab.reopen command', () => {
       encoding: 'utf-8',
       lineEnding: 'lf',
       mixed: false,
+      convertedFrom: '',
     });
 
     emit('tab.reopen');
@@ -587,9 +589,9 @@ describe('theme.system / theme.light / theme.dark commands', () => {
   ])('%s persists "%s" through SaveSettings', async (command, mode) => {
     emit(command);
 
-    await vi.waitFor(() => expect(SaveSettings).toHaveBeenCalled());
-    const saved = vi.mocked(SaveSettings).mock.calls[0]![0];
-    expect(saved.appearance.theme).toBe(mode);
+    await vi.waitFor(() => {
+      expect(vi.mocked(SaveSettings).mock.lastCall?.[0].appearance.theme).toBe(mode);
+    });
   });
 
   // The regression this guards against: picking Light (or Dark) and then
@@ -788,8 +790,9 @@ describe('the outline toggle', () => {
 
     emit('view.outline');
     expect(document.querySelector('.outline-column')).not.toBeNull();
-    await vi.waitFor(() => expect(SaveSettings).toHaveBeenCalled());
-    expect(vi.mocked(SaveSettings).mock.calls[0]![0].window.outlineVisible).toBe(true);
+    await vi.waitFor(() => {
+      expect(vi.mocked(SaveSettings).mock.lastCall?.[0].window.outlineVisible).toBe(true);
+    });
 
     emit('view.outline');
     expect(document.querySelector('.outline-column')).toBeNull();
@@ -977,7 +980,7 @@ describe('settings.reset', () => {
         showLineNumbers: false,
         tabSize: 2,
         insertSpaces: true,
-        defaultViewMode: 'source',
+        defaultViewMode: 'last',
         openedViewMode: 'preview',
         recentViewModes: [],
       },
@@ -1008,8 +1011,8 @@ describe('settings.reset', () => {
       wordWrap: false,
       editorBehaviour: { showLineNumbers: true, tabSize: 8, insertSpaces: false },
       defaultViewMode: 'split',
-      openedViewMode: 'preview',
-      recentViewModes: [],
+      openedViewMode: 'source',
+      recentViewModes: ['split'],
       defaultEncoding: 'utf-16le',
       syncScroll: false,
       autosave: true,
@@ -1037,7 +1040,9 @@ describe('settings.reset', () => {
       tabSize: 2,
       insertSpaces: true,
     });
-    expect(state.defaultViewMode).toBe('source');
+    expect(state.defaultViewMode).toBe('last');
+    expect(state.openedViewMode).toBe('preview');
+    expect(state.recentViewModes).toEqual([]);
     expect(state.defaultEncoding).toBe('utf-8');
     expect(state.syncScroll).toBe(true);
     // Autosave especially: a reset that left it on would keep writing the

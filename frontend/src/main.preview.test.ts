@@ -39,6 +39,7 @@ vi.mock('../wailsjs/runtime/runtime', () => ({
 }));
 
 vi.mock('../wailsjs/go/app/App', () => ({
+  AssetKey: vi.fn(() => Promise.resolve('key')),
   // bootstrap preloads Settings' font list; none keeps the text fields.
   InstalledFonts: vi.fn().mockResolvedValue([]),
   // files/diskwatch.ts tells Go the open paths at mount and on every change,
@@ -231,9 +232,11 @@ describe('view.wordWrap', () => {
     // The store on its own would leave the editor unchanged until the next
     // document; the view is what the user is looking at.
     expect(getEditorView().contentDOM.className).toContain('cm-lineWrapping');
-    await vi.waitFor(() => expect(SaveSettings).toHaveBeenCalled());
-    expect(vi.mocked(SaveSettings).mock.calls.at(-1)![0]).toMatchObject({
-      editor: { wordWrap: true },
+    // The last write, not the first: another test's may still be in the queue.
+    await vi.waitFor(() => {
+      expect(vi.mocked(SaveSettings).mock.lastCall?.[0]).toMatchObject({
+        editor: { wordWrap: true },
+      });
     });
   });
 });
@@ -292,10 +295,15 @@ describe('view.readingMode', () => {
 
     expect(activeDocument(store.getState())!.viewMode).toBe('preview');
     expect(split.classList.contains('editor-split--reading')).toBe(true);
+    // Nothing in it does anything here; and a rebuild must not bring it back.
+    expect(document.querySelector('.toolbar')!.hasAttribute('inert')).toBe(true);
+    store.setState((prev) => ({ ...prev, activeFormats: 'bold' }));
+    expect(document.querySelector('.toolbar')!.hasAttribute('inert')).toBe(true);
 
     emit('view.readingMode');
     await waitForPane(false);
 
+    expect(document.querySelector('.toolbar')!.hasAttribute('inert')).toBe(false);
     expect(activeDocument(store.getState())!.viewMode).toBe('source');
     expect(split.classList.contains('editor-split--reading')).toBe(false);
   });
@@ -666,7 +674,7 @@ describe('view.preview', () => {
  * `view.plugin(hideInlineMarks)` is the assertion that reaches all the way
  * through -- a ViewPlugin instance exists only if the compartment actually
  * holds the extension, so it fails if the menu id, the switch case, the
- * subscription or `setLivePreview` is wrong. It says nothing about what is
+ * subscription or `applyViewMode` is wrong. It says nothing about what is
  * drawn; jsdom has no layout, which is what the harness page is for.
  */
 describe('view.livePreview', () => {

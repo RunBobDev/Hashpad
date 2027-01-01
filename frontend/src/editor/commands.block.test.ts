@@ -197,6 +197,24 @@ describe('taskList', () => {
   });
 });
 
+describe('changing one kind of list into another', () => {
+  it.each([
+    ['numberedList', '- one\n- two', '1. one\n2. two'],
+    ['numberedList', '- [x] one\n- two', '1. one\n2. two'],
+    ['bulletList', '1. one\n2. two', '- one\n- two'],
+    ['taskList', '1. one\n2. two', '- [ ] one\n- [ ] two'],
+  ] as const)('%s over %j', (command, doc, result) => {
+    expect(apply(testState(doc, 0, doc.length), command)?.doc).toBe(result);
+  });
+
+  it('adds no item for the blank line between two paragraphs', () => {
+    expect(apply(testState('one\n\ntwo', 0, 8), 'numberedList')?.doc).toBe('1. one\n\n2. two');
+    expect(apply(testState('1. one\n\n2. two', 0, 14), 'numberedList')?.doc).toBe('one\n\ntwo');
+    // A quote needs it, or the two paragraphs are two quotes.
+    expect(apply(testState('one\n\ntwo', 0, 8), 'blockquote')?.doc).toBe('> one\n> \n> two');
+  });
+});
+
 describe('blockquote', () => {
   it('adds and removes the marker', () => {
     expect(apply(testState('quoted', 2), 'blockquote')?.doc).toBe('> quoted');

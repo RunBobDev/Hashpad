@@ -543,7 +543,7 @@ describe('local images', () => {
     handle.show();
 
     expect(paneOf(split).querySelector('img')?.getAttribute('src')).toBe(
-      '/__hashpad/asset?dir=C%3A%5Cnotes&path=pic.png',
+      '/__hashpad/asset?dir=C%3A%5Cnotes&path=pic.png&key=',
     );
     handle.destroy();
   });

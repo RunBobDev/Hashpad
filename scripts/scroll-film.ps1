@@ -4,8 +4,8 @@
   can be measured instead of described.
 
 .DESCRIPTION
-  Launches a probe build (`task build:probe`), opens -Doc, switches to -Mode
-  with the probe's hidden chords, then turns the wheel with `mouse_event` -- the
+  Launches the app (`task build`) with -Doc, in the view Settings has files
+  opened from Windows open in, then turns the wheel with `mouse_event` -- the
   same input a physical mouse produces -- while capturing a thin vertical strip
   of the screen as fast as GDI allows. The captures are laid side by side into a
   kymograph: x is time, y is screen row. `scroll-film.py` measures it.
@@ -21,14 +21,13 @@
   launch only focuses the first.
 
 .EXAMPLE
-  ./scripts/scroll-film.ps1 -Doc C:\notes\long.md -Mode split -WheelAt 0.25 -Out split.png
+  ./scripts/scroll-film.ps1 -Doc C:\notes\long.md -WheelAt 0.25 -Out split.png
   python scripts/scroll-film.py split.png
 #>
 param(
   [Parameter(Mandatory)][string]$Doc,
   [Parameter(Mandatory)][string]$Out,
-  [ValidateSet('source', 'live', 'split', 'preview')][string]$Mode = 'split',
-  # Defaults to `task build:probe`'s output. Resolved below, not here: Windows
+  # Defaults to `task build`'s output. Resolved below, not here: Windows
   # PowerShell leaves $PSScriptRoot empty while parameter defaults are bound.
   [string]$Exe = '',
   # Where the wheel turns and where the strip is filmed, as fractions of the
@@ -94,7 +93,7 @@ public static class ScrollFilm {
 }
 '@
 [void][ScrollFilm]::SetProcessDPIAware()
-if ($Exe -eq '') { $Exe = Join-Path $PSScriptRoot '..\build\bin\probe\Hashpad.exe' }
+if ($Exe -eq '') { $Exe = Join-Path $PSScriptRoot '..\build\bin\Hashpad.exe' }
 $Out = [System.IO.Path]::GetFullPath($Out)
 
 $p = Start-Process -FilePath $Exe -ArgumentList ('"' + (Resolve-Path $Doc) + '"') -PassThru
@@ -112,15 +111,11 @@ $cy = [int]($r.T + $height * 0.55)
 [ScrollFilm]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); [ScrollFilm]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep -Milliseconds 500
 
-# Ctrl+Alt+Shift + S / L / P / R: the probe's own mode chords (ui/scrollprobe.ts).
-$vk = @{ source = 0x53; live = 0x4C; split = 0x50; preview = 0x52 }[$Mode]
-[ScrollFilm]::Keys([byte[]](0x11, 0x12, 0x10, $vk)); Start-Sleep -Milliseconds 1500
 $jump = if ($Start -eq 'top') { 0x24 } else { 0x23 }
 [ScrollFilm]::Keys([byte[]](0x11, $jump)); Start-Sleep -Milliseconds 1500
 
 # **Moved after the layout settles, not before.** Chromium aims a wheel at what
-# was under the pointer when it last moved, so a pointer parked over the editor
-# in live mode keeps scrolling the editor after the switch to split.
+# was under the pointer when it last moved.
 [void][ScrollFilm]::SetCursorPos([int]($r.L + $width * $WheelAt), $cy + 1)
 [void][ScrollFilm]::SetCursorPos([int]($r.L + $width * $WheelAt), $cy)
 Start-Sleep -Milliseconds 300

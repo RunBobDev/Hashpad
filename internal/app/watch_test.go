@@ -116,6 +116,17 @@ func TestWatcherIgnoresItsOwnWrites(t *testing.T) {
 	changedTo(t, next(t, events), path, "theirs")
 }
 
+// A file that stopped being text has no contents to offer, and saying nothing
+// would let the next save replace it unasked.
+func TestWatcherReportsAFileThatIsNoLongerTextAsGone(t *testing.T) {
+	t.Parallel()
+	_, events, path := watched(t, "before")
+	write(t, path, "\x89PNG\x00\xff")
+	if e := next(t, events); e.event != fileDeletedEvent {
+		t.Errorf("event = %q, want %q", e.event, fileDeletedEvent)
+	}
+}
+
 func TestWatcherIgnoresATouchThatChangesNothing(t *testing.T) {
 	t.Parallel()
 	_, events, path := watched(t, "before")

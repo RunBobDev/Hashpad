@@ -3,10 +3,10 @@ import './styles/app.css';
 import { COMMAND_EVENT, mountMenuBar } from './ui/menubar';
 import { EventsOn, Quit, WindowSetTitle } from '../wailsjs/runtime/runtime';
 import {
+  AssetKey,
   ConfirmQuit,
   LoadSettings,
   ResetSettings,
-  SaveSettings,
   ShowWindow,
   SystemThemeIsDark,
 } from '../wailsjs/go/app/App';
@@ -14,11 +14,11 @@ import type { app } from '../wailsjs/go/models';
 import { createEditor } from './editor/editor';
 import { COMMANDS, toEditorCommand, type CommandId } from './editor/commands';
 import {
+  applyViewMode,
   publishActiveFormats,
   publishStatus,
   setDocumentDir,
   setEditorBehaviour,
-  setLivePreview,
   setWordWrap,
 } from './editor/extensions';
 import {
@@ -51,9 +51,11 @@ import { clearRecent, setRecentFiles } from './files/recent';
 import { flushTabTracking, openRecent, recentMenuItems, startSession } from './files/session';
 import { mountDiskWatch } from './files/diskwatch';
 import { isFullscreen, syncFullscreen, toggleFullscreen } from './ui/fullscreen';
+import { setAssetKey } from './preview/rules/images';
 import { applyTypography } from './settings/typography';
 import type { Shortcuts } from './settings/shortcuts';
 import {
+  persistSettings,
   setAutosaveSetting,
   setBehaviourSetting,
   recordViewModeUsed,
@@ -319,6 +321,13 @@ async function bootstrap(): Promise<void> {
   let shortcuts: Shortcuts = {};
 
   try {
+    // Before any document is shown, or its images would be refused.
+    setAssetKey(await AssetKey());
+  } catch (err) {
+    console.error('hashpad: local images will not load', err);
+  }
+
+  try {
     const settings = await LoadSettings();
     themeMode = isThemeMode(settings.appearance.theme) ? settings.appearance.theme : 'system';
 
@@ -554,14 +563,6 @@ void bootstrap();
 // editor, the focus in the preview, or nothing focused at all.
 mountZoom();
 
-// A temporary instrument for the scroll-choppiness report; see ui/scrollprobe.ts
-// for what it measures and why it cannot be measured here. Dynamically imported
-// behind a build flag, so an ordinary `wails build` never pulls it into the
-// bundle at all. Built with `VITE_SCROLL_PROBE=1`.
-if (import.meta.env.VITE_SCROLL_PROBE === '1') {
-  void import('./ui/scrollprobe').then((module) => module.mountScrollProbe());
-}
-
 // The same problem for every *other* shortcut, which unlike zoom are declared in
 // the editor's keymap and so only fire while the editor has focus. This forwards
 // them when it does not; see ui/shortcuts.ts.
@@ -633,16 +634,9 @@ async function setThemeMode(mode: ThemeMode): Promise<void> {
   }
   applyTheme(resolveIsDark(mode, systemIsDark));
 
-  try {
-    const settings = await LoadSettings();
+  await persistSettings('theme', (settings) => {
     settings.appearance.theme = mode;
-    await SaveSettings(settings);
-  } catch (err) {
-    // The visible change above already happened; a settings round-trip that
-    // fails here means the choice won't survive a restart, not that it
-    // silently didn't apply.
-    console.error('hashpad: failed to persist theme choice', err);
-  }
+  });
 }
 
 /**
@@ -672,13 +666,9 @@ async function setToolbarPinned(commandId: string, pinned: boolean): Promise<voi
     : current.filter((id) => id !== commandId);
   store.setState((prev) => ({ ...prev, pinnedToolbarCommands: next }));
 
-  try {
-    const settings = await LoadSettings();
+  await persistSettings('toolbar-layout', (settings) => {
     settings.toolbar.pinned = next;
-    await SaveSettings(settings);
-  } catch (err) {
-    console.error('hashpad: failed to persist the toolbar layout', err);
-  }
+  });
 }
 
 /**
@@ -701,6 +691,8 @@ let previewHandle: PreviewHandle | null = null;
  * attribute, and `inert="false"` is still inert.
  */
 function setReadingLayout(reading: boolean): void {
+  // Nothing in it does anything here either; see `applyViewMode`.
+  document.querySelector('.toolbar')?.toggleAttribute('inert', reading);
   editorSplit.classList.toggle('editor-split--reading', reading);
   if (reading) editorArea.setAttribute('inert', '');
   else editorArea.removeAttribute('inert');
@@ -738,11 +730,9 @@ store.subscribe(
     // not of whether the pane has ever been mounted. Leaving a document in
     // preview-only, closing the pane and coming back must not strand the class.
     setReadingLayout(mode === 'preview');
-    // Live preview (SPEC §7.1). Outside the pane logic below entirely, because
-    // it is not a pane: `showsPreview('live')` is false and always will be --
-    // live mode hides markers *in the editor* and puts nothing beside it. The
-    // two features share only this subscription and the mode they read from.
-    setLivePreview(view, mode === 'live');
+    // Live preview (SPEC §7.1) and reading view's lock. Outside the pane logic
+    // below entirely: both are about the editor, not about what is beside it.
+    applyViewMode(view, mode);
     // `showsPreview`, not `=== 'split'`. Two modes put the pane on screen now
     // (design §4.27) and this is the only line that mounts or unmounts it, so
     // getting the question wrong here is the whole feature failing to appear.
@@ -1030,8 +1020,10 @@ async function resetSettings(): Promise<void> {
     ...prev,
     wordWrap: defaults.editor.wordWrap,
     editorBehaviour: behaviour,
-    defaultViewMode: 'source',
-    defaultEncoding: 'utf-8',
+    defaultViewMode: defaults.editor.defaultViewMode as ViewModeSetting,
+    openedViewMode: defaults.editor.openedViewMode as ViewModeSetting,
+    recentViewModes: defaults.editor.recentViewModes as Document['viewMode'][],
+    defaultEncoding: defaults.files.defaultEncoding as Encoding,
     syncScroll: defaults.preview.syncScroll,
     autosave: defaults.files.autosave,
     autosaveDelayMs: defaults.files.autosaveDelayMs,
@@ -1109,13 +1101,9 @@ function setOutline(visible: boolean): void {
 async function setOutlineSetting(visible: boolean): Promise<void> {
   setOutline(visible);
 
-  try {
-    const settings = await LoadSettings();
+  await persistSettings('outline', (settings) => {
     settings.window.outlineVisible = visible;
-    await SaveSettings(settings);
-  } catch (err) {
-    console.error('hashpad: failed to persist the outline setting', err);
-  }
+  });
 }
 
 /** Idempotent, so a call that repeats the current state mounts nothing twice. */
@@ -1171,13 +1159,9 @@ function setDocumentEncoding(command: string): void {
 async function setStatusBarSetting(visible: boolean): Promise<void> {
   setStatusBar(visible);
 
-  try {
-    const settings = await LoadSettings();
+  await persistSettings('status-bar', (settings) => {
     settings.window.statusBarVisible = visible;
-    await SaveSettings(settings);
-  } catch (err) {
-    console.error('hashpad: failed to persist the status-bar setting', err);
-  }
+  });
 }
 
 // There is no OS-level watcher (see internal/app/theme.go), so this is how a

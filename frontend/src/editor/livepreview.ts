@@ -45,7 +45,7 @@ import {
 import type { SyntaxNode } from '@lezer/common';
 import { DrawnWidget, diagramsFollowTheme } from './livedrawn';
 import { INLINE_MARK_NODES } from './marks';
-import { ASSET_ROUTE } from '../preview/rules/images';
+import { assetUrl } from '../preview/rules/images';
 import { frontMatterRows } from '../preview/rules/frontmatter';
 import { MATH_DISPLAY_CLASS, MATH_INLINE_CLASS } from '../preview/rules/math';
 import { DIAGRAM_CLASS, isMermaid } from '../preview/rules/mermaid';
@@ -276,7 +276,7 @@ function imageSource(state: EditorState, url: SyntaxNode): string | null {
 
   const dir = state.facet(documentDir);
   if (dir === '') return null;
-  return `${ASSET_ROUTE}?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(raw)}`;
+  return assetUrl(dir, raw);
 }
 
 /**
@@ -625,10 +625,9 @@ const monoBlocks = ViewPlugin.fromClass(
  * every character is one cell wide and columns line up **if the source is
  * padded**. `|a|bb|` still renders as `|a|bb|`. This is what pads it.
  *
- * **Padding, not hiding, and that is what makes the reveal rule unnecessary.**
- * Nothing here is removed, so the text on screen is exactly the text in the
- * document plus some space before each `|`. Editing a cell widens its column and
- * every row follows -- which is what alignment *is*, rather than jitter.
+ * **Padding, not hiding.** Nothing here is removed; this only adds space before
+ * each `|`. Editing a cell widens its column and every row follows -- which is
+ * what alignment *is*, rather than jitter.
  *
  * `PadWidget` renders the spaces (or dashes) themselves rather than a width in
  * `ch`: a widget with a border-box width has to be measured, and the whole point
@@ -740,6 +739,19 @@ function delimiterRowSegments(state: EditorState, node: SyntaxNode): Segment[] {
   return trimEdges(segments, node.from, node.to);
 }
 
+/** The characters inside `table` that live preview is not showing, in order. */
+function hiddenMarks(state: EditorState, table: SyntaxNode): Span[] {
+  const spans: Span[] = [];
+  syntaxTree(state).iterate({
+    from: table.from,
+    to: table.to,
+    enter: (node) => HANDLERS.get(node.name)?.(state, node.node, spans),
+  });
+  return spans
+    .filter((span) => span.decoration === hidden && span.from >= table.from)
+    .sort((a, b) => a.from - b.from);
+}
+
 /**
  * Every column of a table padded to the width of its widest cell.
  *
@@ -751,8 +763,15 @@ function delimiterRowSegments(state: EditorState, node: SyntaxNode): Segment[] {
  * The delimiter row is measured along with the rest rather than skipped: a
  * column declared as `|:--------:|` is wider than its contents, and leaving it
  * out of the maximum would make that one row overhang.
+ *
+ * A column is as wide as its *source*, and a cell whose `**` is hidden gets the
+ * missing characters back as padding. Measuring what is visible instead would
+ * move the whole column every time the caret entered a row and its markers came
+ * back.
  */
 function alignTable(state: EditorState, table: SyntaxNode, out: Pad[]): void {
+  const marks = hiddenMarks(state, table);
+  let next = 0;
   const rows: Segment[][] = [];
   for (let child = table.firstChild; child !== null; child = child.nextSibling) {
     if (child.name === 'TableHeader' || child.name === 'TableRow') {
@@ -771,7 +790,11 @@ function alignTable(state: EditorState, table: SyntaxNode, out: Pad[]): void {
 
   for (const row of rows) {
     row.forEach((segment, column) => {
-      const count = widths[column]! - (segment.to - segment.from);
+      let count = widths[column]! - (segment.to - segment.from);
+      // Both lists run down the document, so one pass over each is enough.
+      for (; next < marks.length && marks[next]!.from < segment.to; next++) {
+        count += marks[next]!.to - marks[next]!.from;
+      }
       if (count > 0) out.push({ pos: segment.pad, count, fill: segment.fill });
     });
   }
@@ -827,11 +850,12 @@ const tableAlign = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate): void {
-      // No `selectionSet`, like `monoBlocks` and unlike the other two: padding
-      // hides nothing, so there is nothing for the caret to reveal.
+      // `selectionSet`, because the caret brings a row's markers back and the
+      // padding that stood in for them has to go.
       if (
         update.docChanged ||
         update.viewportChanged ||
+        update.selectionSet ||
         syntaxTree(update.startState) !== syntaxTree(update.state)
       ) {
         this.decorations = tableAlignDecorations(update.view.state, update.view.visibleRanges);
@@ -973,6 +997,10 @@ const liveTypography: Extension = [
       fontFamily: 'var(--font-editor)',
       fontSize: 'var(--size-editor)',
     },
+    '.cm-live-code': { fontSize: '0.9em' },
+    // Full size in a table, whose columns are padded by counting characters,
+    // and in a code block, like one whose language is known.
+    '.cm-live-mono .cm-live-code': { fontSize: 'inherit' },
     // `preview.css` gives every heading `line-height: 1.25`. Without it the
     // editor's 1.6 leaves leading below the text, and the rule below measured
     // 11px from the heading against reading view's 6px.
@@ -1059,7 +1087,7 @@ const liveTypography: Extension = [
   // and split, where the editor is a text editor rather than a page.
   syntaxHighlighting(
     HighlightStyle.define([
-      { tag: tags.monospace, fontSize: '0.9em' },
+      { tag: tags.monospace, class: 'cm-live-code' },
       // **The heading scale, copied from `preview.css` line for line.**
       // Matching the typeface was not enough: `highlight.ts` steps down
       // 1.6/1.42/1.28/1.17/1.08/1.0 and the preview steps down

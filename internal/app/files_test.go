@@ -1,8 +1,11 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -144,5 +147,74 @@ func TestReadFileDetectsCRLF(t *testing.T) {
 	want := "line one\nline two\n"
 	if got.Content != want {
 		t.Errorf("Content = %q, want %q (LF-normalised)", got.Content, want)
+	}
+}
+
+// A read-only file is refused and left as it was, with nothing beside it.
+func TestWriteFileRefusesAReadOnlyFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("kept"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(path, 0o644) })
+
+	if err := (&App{}).WriteFile(path, "lost", EncodingUTF8, LineEndingLF); !errors.Is(err, errReadOnly) {
+		t.Errorf("error = %v, want %v", err, errReadOnly)
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != "kept" {
+		t.Errorf("contents = %q, want them untouched", raw)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("%d files in the folder, want only the one", len(entries))
+	}
+}
+
+func TestWriteFileWritesThroughALink(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "real.md")
+	if err := os.WriteFile(target, []byte("before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("this account cannot create links: %v", err)
+	}
+
+	if err := (&App{}).WriteFile(link, "after", EncodingUTF8, LineEndingLF); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "after" {
+		t.Errorf("the real file holds %q, want the new text", raw)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Errorf("the link was replaced by a file (%v, %v)", info, err)
+	}
+}
+
+// Windows keeps only the read-only bit, which the test above covers.
+func TestWriteFileKeepsPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions")
+	}
+	path := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(path, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&App{}).WriteFile(path, "after", EncodingUTF8, LineEndingLF); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, %v; want 0600", info.Mode(), err)
+	}
+}
+
+// Wails fails the whole dialog over a folder that is not there.
+func TestExistingDir(t *testing.T) {
+	dir := t.TempDir()
+	if got := existingDir(dir); got != dir {
+		t.Errorf("existingDir(%q) = %q", dir, got)
+	}
+	if got := existingDir(filepath.Join(dir, "gone")); got != "" {
+		t.Errorf("a missing folder gave %q, want nothing", got)
 	}
 }

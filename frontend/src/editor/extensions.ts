@@ -32,7 +32,12 @@ import { pasteImage } from '../files/imageops';
 import { emitCommand } from '../ui/menubar';
 import { store } from '../state/appcontext';
 import { commandFor, isDefaultShortcut, shortcutFromEvent } from '../settings/shortcuts';
-import { DEFAULT_BEHAVIOUR, statusOf, type EditorBehaviour } from '../state/document';
+import {
+  DEFAULT_BEHAVIOUR,
+  statusOf,
+  type Document,
+  type EditorBehaviour,
+} from '../state/document';
 
 /**
  * The commands a shortcut runs on the editor itself. Everything else goes
@@ -264,10 +269,10 @@ export function buildExtensions(
     // way to change them on a live view without throwing away the undo
     // history and the selection.
     behaviourCompartment.of(behaviourExtensions(behaviour)),
-    // Empty until a document asks for live mode; see `setLivePreview`. The
-    // shared constant, not a fresh `[]`, so that function's identity check
-    // recognises a freshly built state as already-off.
-    livePreviewCompartment.of(LIVE_PREVIEW_OFF),
+    // Empty until a document is shown in live or reading view; see
+    // `applyViewMode`. The shared constant, not a fresh `[]`, so that
+    // function's identity check recognises a freshly built state as plain.
+    viewModeCompartment.of(PLAIN),
     // Empty until a document with a path is shown; see `setDocumentDir`. The
     // facet's own `combine` answers `''` for "no folder", which is
     // `documentDirOf`'s answer for an unsaved document, so the seed needs no
@@ -406,6 +411,7 @@ export function behaviourExtensions(behaviour: EditorBehaviour): Extension[] {
  * means the keymap does not have to be rebuilt when the setting changes.
  */
 const indentOnTab: Command = (view) => {
+  if (view.state.readOnly) return false;
   if (view.state.selection.ranges.some((range) => !range.empty)) return indentMore(view);
 
   view.dispatch({
@@ -430,7 +436,8 @@ export function setWordWrap(view: EditorView, wordWrap: boolean): void {
 }
 
 /**
- * Live preview (SPEC §7.1), off in the seed and switched on by the `viewMode`
+ * What a document's view mode adds to the editor: live preview (SPEC §7.1), or
+ * in reading view a lock. Empty in the seed, and set by the `viewMode`
  * subscription in `main.ts`.
  *
  * A compartment for the reason the other three are, and more so: `viewMode` is
@@ -442,17 +449,20 @@ export function setWordWrap(view: EditorView, wordWrap: boolean): void {
  * Those are window-wide settings known before the view exists; this one belongs
  * to whichever document is active, which at construction time is none.
  */
-export const livePreviewCompartment = new Compartment();
+export const viewModeCompartment = new Compartment();
 
+/** Module constants, so `applyViewMode` can recognise them by identity. */
+const PLAIN: Extension = [];
 /**
- * What the compartment holds when live preview is off. A module constant, not
- * a fresh `[]` per call, so `setLivePreview` below can recognise it by
- * identity.
+ * Reading view hides the editor, but its shortcuts are forwarded there
+ * (ui/shortcuts.ts) and the menus reach it too. Read-only is the one answer
+ * every command already asks for -- CodeMirror's own, undo, and `toEditorCommand`
+ * -- while a change on disk still goes in: it is not a command.
  */
-const LIVE_PREVIEW_OFF: Extension = [];
+const LOCKED: Extension = EditorState.readOnly.of(true);
 
 /**
- * **Idempotent: does nothing when the view is already in the requested state.**
+ * **Idempotent: does nothing when the view is already in the requested mode.**
  *
  * Not an optimisation. A `dispatch` always produces a *new* `EditorState`, even
  * when the reconfigure changes nothing -- and `switchToDocument` calls this
@@ -461,15 +471,15 @@ const LIVE_PREVIEW_OFF: Extension = [];
  * this would reinitialise the view and throw away the caret and scroll
  * position"). An unconditional dispatch here broke that test, correctly.
  *
- * Identity comparison rather than a length check, which is why `OFF` above is
- * a constant: these two values are the only things ever put in this
- * compartment, including the seed in `buildExtensions`.
+ * Identity comparison rather than a length check: these three values are the
+ * only things ever put in this compartment, including the seed in
+ * `buildExtensions`.
  */
-export function setLivePreview(view: EditorView, enabled: boolean): void {
-  const wanted = enabled ? livePreview : LIVE_PREVIEW_OFF;
-  if (livePreviewCompartment.get(view.state) === wanted) return;
+export function applyViewMode(view: EditorView, mode: Document['viewMode'] | null): void {
+  const wanted = mode === 'live' ? livePreview : mode === 'preview' ? LOCKED : PLAIN;
+  if (viewModeCompartment.get(view.state) === wanted) return;
 
-  view.dispatch({ effects: livePreviewCompartment.reconfigure(wanted) });
+  view.dispatch({ effects: viewModeCompartment.reconfigure(wanted) });
 }
 
 /**
@@ -487,12 +497,12 @@ export function setLivePreview(view: EditorView, enabled: boolean): void {
 export const documentDirCompartment = new Compartment();
 
 /**
- * Idempotent, like `setLivePreview` and for the same reason: `switchToDocument`
+ * Idempotent, like `applyViewMode` and for the same reason: `switchToDocument`
  * calls it on every tab switch including the no-op one, and an unconditional
  * dispatch there throws away the caret and the scroll position.
  *
  * Compared by facet value rather than by extension identity, because unlike
- * live preview's two constants the value here is a string that varies.
+ * the view mode's constants the value here is a string that varies.
  */
 export function setDocumentDir(view: EditorView, dir: string): void {
   if (view.state.facet(documentDir) === dir) return;

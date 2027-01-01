@@ -6,20 +6,10 @@ package app
 
 const maxRecentFiles = 10
 
-// updateSession is the only writer of Settings.Session. It reads the file,
-// lets change edit the session section alone, and writes it back, all under
-// settingsMu.
+// updateSession is the only writer of Settings.Session, and changes nothing else.
 func updateSession(change func(*SessionState)) (SessionState, error) {
-	path, err := SettingsPath()
-	if err != nil {
-		return SessionState{}, err
-	}
-	settingsMu.Lock()
-	defer settingsMu.Unlock()
-	// Never fails: a bad file comes back as defaults, backed up, as at start.
-	s, _ := LoadSettingsFrom(path)
-	change(&s.Session)
-	return s.Session, SaveSettingsTo(path, s)
+	s, err := updateSettings(func(s *Settings) { change(&s.Session) })
+	return s.Session, err
 }
 
 // RememberOpened puts path at the top of the recent list and returns the list.
@@ -57,14 +47,14 @@ func (a *App) RememberTabs(paths []string, active int) error {
 }
 
 // withRecent puts path first and keeps the rest in order without it, cut to
-// maxRecentFiles. Exact match, the rule one-tab-per-file uses (documentops.ts).
+// maxRecentFiles.
 func withRecent(list []string, path string) []string {
 	out := []string{path}
 	for _, p := range list {
 		if len(out) == maxRecentFiles {
 			break
 		}
-		if p != path {
+		if pathKey(p) != pathKey(path) {
 			out = append(out, p)
 		}
 	}

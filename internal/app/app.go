@@ -102,6 +102,7 @@ func (a *App) ShowWindow() {
 	a.windowShown = true
 	a.windowMu.Unlock()
 
+	a.fitWindow()
 	runtime.WindowShow(a.ctx)
 }
 
@@ -149,6 +150,7 @@ func (a *App) OnBeforeClose(ctx context.Context) bool {
 // resolved. It is a separate bound method rather than a return value because
 // the decision is asynchronous and OnBeforeClose is not.
 func (a *App) ConfirmQuit() {
+	a.rememberWindow()
 	a.quitApproved = true
 	runtime.Quit(a.ctx)
 }

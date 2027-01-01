@@ -131,10 +131,28 @@ func TestAssetHandlerWithNoActiveDocument(t *testing.T) {
 	}
 }
 
+// An address a document wrote itself has no key, or a wrong one. A folder on
+// another machine is the case that matters: opening it connects to that machine.
+// The image is real and the folder local, so only the key can refuse these.
+func TestAssetHandlerNeedsTheKey(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for _, key := range []string{"", "&key=guess"} {
+		rec := httptest.NewRecorder()
+		q := url.Values{"dir": {dir}, "path": {"pic.png"}}.Encode() + key
+		AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, assetRoute+"?"+q, nil))
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("key %q: got %d, want %d", key, rec.Code, http.StatusForbidden)
+		}
+	}
+}
+
 // Both values escaped the way rules/images.ts escapes them -- encodeURIComponent
 // per value, which is what makes a `&` inside either one inert.
 func assetRequest(dir, path string) *http.Request {
-	q := url.Values{"dir": {dir}, "path": {path}}
+	q := url.Values{"key": {assetKey}, "dir": {dir}, "path": {path}}
 	return httptest.NewRequest(http.MethodGet, assetRoute+"?"+q.Encode(), nil)
 }
 

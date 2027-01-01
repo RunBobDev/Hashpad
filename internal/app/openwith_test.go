@@ -82,6 +82,17 @@ func TestResolveFileArgsResolvesParentSegments(t *testing.T) {
 	}
 }
 
+// An absolute path is made the same way, or the file would not match its own tab.
+func TestResolveFileArgsCleansAbsolutePaths(t *testing.T) {
+	dir, file := fixture(t)
+
+	got := resolveFileArgs([]string{filepath.ToSlash(dir) + "/subdir/../notes.md"}, "")
+
+	if !equalPaths(got, []string{file}) {
+		t.Errorf("resolveFileArgs = %q, want %q", got, []string{file})
+	}
+}
+
 // Order is the order they were named. Opening three files from one command line
 // should give three tabs in the order asked for, the same as a multi-file drop.
 func TestResolveFileArgsPreservesOrder(t *testing.T) {

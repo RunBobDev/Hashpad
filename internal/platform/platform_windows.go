@@ -4,13 +4,14 @@ package platform
 
 import (
 	"fmt"
+	"slices"
+	"unicode/utf16"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
-// PLATFORM: Windows implementation. Bodies land in Checkpoint D (theme) and
-// Checkpoint G (reveal in file manager); the type exists now so the seam is
-// real from the first commit.
+// PLATFORM: Windows implementation.
 
 type windowsPlatform struct{}
 
@@ -50,16 +51,38 @@ func (p *windowsPlatform) SystemThemeIsDark() (bool, error) {
 	return appsUseLightThemeToDark(value), nil
 }
 
-// OnSystemThemeChange is deliberately still unimplemented. Watching the key
-// means a blocking RegNotifyChangeKeyValue in a goroutine with an event handle
-// to create, signal and close -- the riskiest code in this checkpoint, for a
-// case the frontend covers almost entirely by re-reading on window focus. The
-// method stays on the interface so filling it in later is one body, not a
-// restructure.
-func (p *windowsPlatform) OnSystemThemeChange(fn func(isDark bool)) (func(), error) {
-	return func() {}, ErrNotImplemented
-}
+// Windows' numbers for the encodings DecodeLegacy names itself.
+const (
+	centralEuropean = 1250
+	westernEuropean = 1252
+	utf8CodePage    = 65001
+)
 
-func (p *windowsPlatform) ShowInFileManager(path string) error {
-	return ErrNotImplemented
+// DecodeLegacy reads raw in the encoding Windows itself uses for old programs,
+// with one correction. On a Western European Windows, a file holding š or ž is
+// taken as Central European: both encodings keep those letters at the same
+// bytes, no Western language writes them, and only the Central European one has
+// the č and ć that come with them.
+func (p *windowsPlatform) DecodeLegacy(raw []byte) (string, string, error) {
+	codePage := windows.GetACP()
+	if codePage == utf8CodePage {
+		// "Use Unicode UTF-8" is on, and raw has already failed as that.
+		codePage = westernEuropean
+	}
+	if codePage == westernEuropean && slices.ContainsFunc(raw, func(b byte) bool {
+		return b == 0x8A || b == 0x8E || b == 0x9A || b == 0x9E // Š Ž š ž
+	}) {
+		codePage = centralEuropean
+	}
+
+	const invalidIsError = 0x8 // MB_ERR_INVALID_CHARS
+	n, err := windows.MultiByteToWideChar(codePage, invalidIsError, &raw[0], int32(len(raw)), nil, 0)
+	if err != nil {
+		return "", "", fmt.Errorf("decode as windows-%d: %w", codePage, err)
+	}
+	units := make([]uint16, n)
+	if _, err := windows.MultiByteToWideChar(codePage, invalidIsError, &raw[0], int32(len(raw)), &units[0], n); err != nil {
+		return "", "", fmt.Errorf("decode as windows-%d: %w", codePage, err)
+	}
+	return string(utf16.Decode(units)), fmt.Sprintf("Windows-%d", codePage), nil
 }

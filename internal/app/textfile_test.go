@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +15,7 @@ func TestDecode(t *testing.T) {
 		wantEnc    Encoding
 		wantEnding LineEnding
 		wantMixed  bool
+		wantFrom   string
 	}{
 		{
 			name: "empty file defaults to utf-8 and crlf",
@@ -79,9 +82,9 @@ func TestDecode(t *testing.T) {
 			wantText: "a\rb\n", wantEnc: EncodingUTF8, wantEnding: LineEndingLF,
 		},
 		{
-			name:     "invalid utf-8 is preserved byte for byte",
-			raw:      []byte{'a', 0xFF, 0xFE, 'b'},
-			wantText: string([]byte{'a', 0xFF, 0xFE, 'b'}), wantEnc: EncodingUTF8, wantEnding: LineEndingCRLF,
+			name:     "utf-16be is converted, and says so",
+			raw:      []byte{0xFE, 0xFF, 0x01, 0x0D, 0x00, '\n'},
+			wantText: "č\n", wantEnc: EncodingUTF8, wantEnding: LineEndingLF, wantFrom: "UTF-16 BE",
 		},
 		{
 			name:     "utf-8 multibyte survives",
@@ -92,20 +95,58 @@ func TestDecode(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			text, enc, ending, mixed := Decode(tt.raw)
-			if text != tt.wantText {
-				t.Errorf("text = %q, want %q", text, tt.wantText)
+			got, err := Decode(tt.raw)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if enc != tt.wantEnc {
-				t.Errorf("encoding = %q, want %q", enc, tt.wantEnc)
+			want := FileContents{
+				Content: tt.wantText, Encoding: tt.wantEnc, LineEnding: tt.wantEnding,
+				Mixed: tt.wantMixed, ConvertedFrom: tt.wantFrom,
 			}
-			if ending != tt.wantEnding {
-				t.Errorf("lineEnding = %q, want %q", ending, tt.wantEnding)
-			}
-			if mixed != tt.wantMixed {
-				t.Errorf("mixed = %v, want %v", mixed, tt.wantMixed)
+			if got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
 			}
 		})
+	}
+}
+
+// Text from before UTF-8. Opened as UTF-8 these letters turned into U+FFFD on
+// the way to the frontend, and saving wrote that over the file.
+func TestDecodeReadsOldWindowsText(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("PLATFORM: DecodeLegacy is Windows-only so far")
+	}
+	// Žižek, čaša in Windows-1250: š and ž are what mark it as Central European
+	// on a Windows set to Western European.
+	got, err := Decode([]byte("\x8ei\x9eek, \xe8a\x9aa\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Content != "Žižek, čaša\n" || got.Encoding != EncodingUTF8 || got.ConvertedFrom != "Windows-1250" {
+		t.Errorf("got %+v", got)
+	}
+
+	// é is the same byte in both encodings, so this holds on either Windows.
+	got, err = Decode([]byte("caf\xe9"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Content != "café" || !strings.HasPrefix(got.ConvertedFrom, "Windows-") {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// Opening these and saving them would destroy them, so they do not open.
+func TestDecodeRefusesWhatItWouldDamage(t *testing.T) {
+	for name, raw := range map[string][]byte{
+		"a picture":                      []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"),
+		"utf-16 cut in half a character": {0xFF, 0xFE, 'h', 0x00, 'i'},
+		"half a surrogate pair":          {0xFF, 0xFE, 0x00, 0xD8, 'h', 0x00},
+		"invalid utf-8 after a bom":      {0xEF, 0xBB, 0xBF, 'a', 0xFF},
+	} {
+		if got, err := Decode(raw); err == nil {
+			t.Errorf("%s opened as %q", name, got.Content)
+		}
 	}
 }
 
@@ -127,8 +168,11 @@ func TestDecodeEncodeRoundTrip(t *testing.T) {
 
 	for _, raw := range inputs {
 		t.Run(string(raw), func(t *testing.T) {
-			text, enc, ending, _ := Decode(raw)
-			got := Encode(text, enc, ending)
+			f, err := Decode(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := Encode(f.Content, f.Encoding, f.LineEnding)
 			if !bytes.Equal(got, raw) {
 				t.Errorf("round trip changed bytes:\n got %v\nwant %v", got, raw)
 			}

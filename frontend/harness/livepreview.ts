@@ -26,7 +26,7 @@
  */
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { buildExtensions, setDocumentDir, setLivePreview } from '../src/editor/extensions';
+import { applyViewMode, buildExtensions, setDocumentDir } from '../src/editor/extensions';
 import '../src/styles/app.css';
 
 const DOC = [
@@ -99,7 +99,7 @@ function panel(label: string, live: boolean): EditorView {
     parent: host,
   });
 
-  // **`setLivePreview`, never a second `livePreviewCompartment.of()`.**
+  // **`applyViewMode`, never a second `viewModeCompartment.of()`.**
   // `buildExtensions` already seeds the compartment, and CodeMirror throws
   // "Duplicate use of compartment in extensions" on a state that mentions one
   // twice -- which is what the first version of this file did, and what this
@@ -114,7 +114,7 @@ function panel(label: string, live: boolean): EditorView {
   // `nope.png` 404s and the widget's `error` branch draws the dashed card --
   // which is exactly the case worth looking at.
   if (live) {
-    setLivePreview(view, true);
+    applyViewMode(view, 'live');
     setDocumentDir(view, 'C:\\notes');
   }
   return view;
@@ -131,7 +131,7 @@ app.setAttribute(
 );
 
 const off = panel('live OFF — source mode', false);
-const on = panel('live ON — via setLivePreview()', true);
+const on = panel('live ON — via applyViewMode()', true);
 
 interface Report {
   label: string;

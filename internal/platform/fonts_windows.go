@@ -4,6 +4,7 @@ package platform
 
 import (
 	"errors"
+	"runtime"
 	"sort"
 	"sync"
 	"syscall"
@@ -76,6 +77,10 @@ var (
 )
 
 func (p *windowsPlatform) InstalledFonts() ([]Font, error) {
+	// A device context must be released by the thread that took it.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	hdc, _, _ := getDC.Call(0)
 	if hdc == 0 {
 		return nil, errors.New("installed fonts: no screen device context")

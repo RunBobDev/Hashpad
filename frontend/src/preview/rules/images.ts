@@ -15,7 +15,8 @@
  * **Raw HTML `<img>` bypasses all of this.** `html: true` is on (SPEC §6.7),
  * so `<img src="https://x/p.png">` in a document renders as a live element
  * with no placeholder, and `<img src="assets/p.png">` is not rewritten and so
- * 404s. Zero-network still holds -- the CSP owns that, not this file -- but
+ * 404s. Zero-network still holds -- the CSP owns that, and `assetKey` below the
+ * one address the CSP has to let through -- but
  * the policy below only governs markdown image syntax. Rewriting raw HTML
  * would mean parsing it here, ahead of DOMPurify, which is a worse trade.
  */
@@ -26,6 +27,33 @@ import type { RenderContext } from '../render';
 
 /** Task 4's Go handler serves exactly this path. */
 export const ASSET_ROUTE = '/__hashpad/asset';
+
+/**
+ * What Go wants to see in an address before it serves it, new on every launch
+ * (`assetKey` in internal/app/assets.go). It is how an address written here is
+ * told from one a document wrote itself in raw HTML, which could name a folder
+ * on any machine on the network.
+ */
+let assetKey = '';
+
+/** From main.ts, before the first document is shown. */
+export function setAssetKey(key: string): void {
+  assetKey = key;
+}
+
+/**
+ * The address of the image at `path`, relative to the folder `dir`.
+ *
+ * The values go through `encodeURIComponent` separately, which escapes `&` and
+ * `=`. That is what keeps a hostile `src` from smuggling in its own `dir` -- see
+ * rules.test.ts, and the Go half in assets_test.go.
+ */
+export function assetUrl(dir: string, path: string): string {
+  return (
+    `${ASSET_ROUTE}?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(path)}` +
+    `&key=${encodeURIComponent(assetKey)}`
+  );
+}
 
 /**
  * Anything with a URL scheme we will not resolve locally.
@@ -132,13 +160,7 @@ export function imagePlugin(md: MarkdownIt): void {
     // meant two documents in different folders produced byte-identical URLs for
     // the same filename, so the webview cache could serve one document's image
     // to the other; distinct URLs fix that as a side effect.
-    //
-    // Both values go through `encodeURIComponent` separately, which escapes `&`
-    // and `=`. That is what keeps a hostile `src` from smuggling in its own
-    // `dir` -- see rules.test.ts, and the Go half in assets_test.go.
-    const raw = md.normalizeLinkText(src);
-    const query = `dir=${encodeURIComponent(ctx.documentDir)}&path=${encodeURIComponent(raw)}`;
-    token.attrSet('src', `${ASSET_ROUTE}?${query}`);
+    token.attrSet('src', assetUrl(ctx.documentDir, md.normalizeLinkText(src)));
     return self.renderToken(tokens, index, options);
   };
 }

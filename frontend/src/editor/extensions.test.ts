@@ -13,7 +13,7 @@ import {
 } from '../state/document';
 import { COMMAND_EVENT } from '../ui/menubar';
 import { COMMANDS, toEditorCommand } from './commands';
-import { buildExtensions, setWordWrap, syncGutterWidth } from './extensions';
+import { applyViewMode, buildExtensions, setWordWrap, syncGutterWidth } from './extensions';
 
 /**
  * The baseline `AppState` every describe block below resets to in its
@@ -856,6 +856,32 @@ describe('formatting command keymap', () => {
  * The keymap reads the shortcut table on every press (design §4.39), so a
  * change made in the shortcuts window applies to a view built before it.
  */
+describe('reading view', () => {
+  /** The pane covers the editor, but every shortcut is still forwarded to it. */
+  it('runs no command that changes the text, and gives them back after', () => {
+    const view = mountView('hello');
+    view.dispatch({ changes: { from: 5, insert: '!' }, userEvent: 'input' });
+    const press = (key: string, keyCode: number, ctrlKey: boolean): void => {
+      const init = { key, keyCode, ctrlKey, bubbles: true, cancelable: true };
+      view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', init as KeyboardEventInit));
+    };
+
+    applyViewMode(view, 'preview');
+    press('b', 66, true);
+    press('z', 90, true);
+    press('Tab', 9, false);
+    press('Enter', 13, false);
+    press('Backspace', 8, false);
+    expect(view.state.doc.toString()).toBe('hello!');
+
+    applyViewMode(view, 'source');
+    press('z', 90, true);
+    expect(view.state.doc.toString()).toBe('hello');
+    view.destroy();
+    resetStore();
+  });
+});
+
 describe('shortcuts the user changed', () => {
   afterEach(resetStore);
 

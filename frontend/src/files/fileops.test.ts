@@ -10,7 +10,7 @@ import {
   type Document,
   DEFAULT_BEHAVIOUR,
 } from '../state/document';
-import { confirmOverwrite, type SaveChoice } from '../ui/confirmdialog';
+import { confirmOverwrite, showNotice, type SaveChoice } from '../ui/confirmdialog';
 import {
   displayName,
   markSaved,
@@ -28,7 +28,7 @@ import {
   ShowSaveDialog,
   WriteFile,
 } from '../../wailsjs/go/app/App';
-import { openDocumentInNewTab } from './documentops';
+import { findOpenFile, openDocumentInNewTab } from './documentops';
 
 vi.mock('../../wailsjs/go/app/App', () => ({
   ConfirmQuit: vi.fn(),
@@ -41,14 +41,18 @@ vi.mock('../../wailsjs/go/app/App', () => ({
   WriteFile: vi.fn(),
 }));
 
-// Only the one export fileops.ts imports. Mocked so these tests are about
+// Only the exports fileops.ts imports. Mocked so these tests are about
 // "were the right paths read and handed on", not about the tab machinery --
 // which documentops.test.ts already covers.
-vi.mock('./documentops', () => ({ openDocumentInNewTab: vi.fn() }));
+vi.mock('./documentops', () => ({
+  documentDirOf: (path: string | null) => (path === null ? '' : 'the folder'),
+  findOpenFile: vi.fn(),
+  openDocumentInNewTab: vi.fn(),
+}));
 
 // The overwrite prompt is a real <dialog>, and jsdom cannot showModal() one --
 // this file does not even run under jsdom. confirmdialog.test.ts drives it.
-vi.mock('../ui/confirmdialog', () => ({ confirmOverwrite: vi.fn() }));
+vi.mock('../ui/confirmdialog', () => ({ confirmOverwrite: vi.fn(), showNotice: vi.fn() }));
 
 function docWith(overrides: Partial<Document>): Document {
   const base = createUntitledDocument(EditorState.create({ doc: 'hello' }));
@@ -405,6 +409,39 @@ describe('save-as records the new path on the document it saved', () => {
     expect(RememberOpened).not.toHaveBeenCalled();
   });
 
+  it('starts in the folder the document is in', async () => {
+    seed('a', [cleanDoc({ id: 'a', filePath: 'C:\\notes\\a.md' })]);
+    vi.mocked(ShowSaveDialog).mockResolvedValue('');
+
+    await saveDocumentAs('a');
+
+    expect(ShowSaveDialog).toHaveBeenCalledWith('a.md', 'the folder');
+  });
+
+  /** Two tabs over one file: whichever is saved last throws the other away. */
+  it('refuses a file that is open in another tab', async () => {
+    const other = cleanDoc({ id: 'b', filePath: 'C:\\b.md' });
+    seed('a', [cleanDoc({ id: 'a' }), other]);
+    vi.mocked(ShowSaveDialog).mockResolvedValue('C:\\b.md');
+    vi.mocked(findOpenFile).mockReturnValueOnce(other);
+
+    expect(await saveDocumentAs('a')).toBe(false);
+
+    expect(WriteFile).not.toHaveBeenCalled();
+    expect(vi.mocked(showNotice).mock.lastCall?.[0]).toContain('b.md is open in another tab');
+  });
+
+  it('says why when it cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    seed('a', [cleanDoc({ id: 'a' })]);
+    vi.mocked(ShowSaveDialog).mockResolvedValue('C:\\b.md');
+    vi.mocked(WriteFile).mockRejectedValueOnce('write C:\\b.md: rename: Access is denied.');
+
+    expect(await saveDocumentAs('a')).toBe(false);
+
+    expect(showNotice).toHaveBeenLastCalledWith("Couldn't save b.md: Access is denied.");
+  });
+
   /** A new name is a file opened, as far as File > Open Recent is concerned. */
   it('puts the new name at the top of Open Recent', async () => {
     seed('a', [cleanDoc({ id: 'a' })]);
@@ -557,6 +594,22 @@ describe('opening paths as tabs', () => {
     await openPaths(['gone.md', 'here.md']);
 
     expect(vi.mocked(openDocumentInNewTab).mock.calls.map(([c]) => c.path)).toEqual(['here.md']);
+    expect(showNotice).toHaveBeenLastCalledWith("Couldn't open gone.md: ENOENT");
+  });
+
+  it('says which files were in an old text format', async () => {
+    vi.mocked(ReadFile).mockImplementation(
+      async (path: string) =>
+        ({ ...contentsFor(path), convertedFrom: path === 'old.md' ? 'Windows-1250' : '' }) as never,
+    );
+    vi.mocked(showNotice).mockClear();
+
+    await openPaths(['new.md']);
+    expect(showNotice).not.toHaveBeenCalled();
+
+    await openPaths(['C:\\x\\new.md', 'old.md']);
+    expect(showNotice).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(showNotice).mock.lastCall?.[0]).toContain('\n\nold.md (Windows-1250)\n\n');
   });
 
   /** Every route into openPaths -- the dialog, a drop, a launch -- feeds Open Recent. */

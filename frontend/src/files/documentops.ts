@@ -12,13 +12,12 @@
  * asked about rather than whatever happens to be on screen.
  */
 import { EditorState } from '@codemirror/state';
-import { ReadFile } from '../../wailsjs/go/app/App';
 import {
+  applyViewMode,
   buildExtensions,
   publishActiveFormats,
   publishStatus,
   setDocumentDir,
-  setLivePreview,
 } from '../editor/extensions';
 import { confirmSave } from '../ui/confirmdialog';
 import {
@@ -40,8 +39,7 @@ import {
 } from '../state/documents';
 import { getEditorView, store } from '../state/appcontext';
 import { isMarkdownPath } from '../ui/filedrop';
-import { displayName, saveDocument } from './fileops';
-import { rememberOpened } from './recent';
+import { displayName, openPaths, saveDocument } from './fileops';
 
 /**
  * The shape `openDocumentInNewTab` needs from a freshly read file. Structurally
@@ -61,6 +59,8 @@ export interface FileContentsLike {
   encoding: string;
   lineEnding: string;
   mixed?: boolean;
+  /** The old encoding Go read the text from, '' for none (FileContents in files.go). */
+  convertedFrom?: string;
 }
 
 /**
@@ -189,7 +189,7 @@ export function switchToDocument(id: string): void {
 
     // **Live preview has to be re-applied here, and only here.** `setState`
     // rebuilds the view's configuration from the incoming state's own
-    // extension list, which seeds `livePreviewCompartment` empty -- a
+    // extension list, which seeds `viewModeCompartment` empty -- a
     // document's `EditorState` is minted before anyone knows which mode it
     // will be shown in, so it cannot seed anything else.
     //
@@ -204,7 +204,7 @@ export function switchToDocument(id: string): void {
     // -- the normal case once both view-mode settings say `'live'` -- the
     // selected value never changes, so it does not fire at all. The symptom
     // was a ticked View > Live Preview over an editor rendering as source.
-    setLivePreview(view, incoming.viewMode === 'live');
+    applyViewMode(view, incoming.viewMode);
     // The second thing `setState` discards, for the same reason and found by
     // looking for it rather than by a report: live preview's image thumbnails
     // resolve relative paths against this, and a stale one would draw the
@@ -249,6 +249,26 @@ export function switchToDocument(id: string): void {
 }
 
 /**
+ * How paths are compared, as Go's `pathKey` (watch.go) does: Windows file names
+ * ignore letter case. Told by the path's own shape -- a drive letter or a
+ * network share -- so a Linux path keeps its case.
+ *
+ * shortcut: a link or an 8.3 short name still counts as another file; compare
+ * with Go's os.SameFile if that is ever reported.
+ */
+function pathKey(path: string): string {
+  return /^([a-z]:|\\\\)/i.test(path) ? path.toLowerCase() : path;
+}
+
+/** The document holding the file at `path`, if it is open. */
+export function findOpenFile(path: string): Document | undefined {
+  const key = pathKey(path);
+  return store
+    .getState()
+    .documents.find((doc) => doc.filePath !== null && pathKey(doc.filePath) === key);
+}
+
+/**
  * Builds a new tab from freshly read file contents and switches to it — or
  * switches to the tab that already holds this file.
  *
@@ -269,21 +289,11 @@ export function switchToDocument(id: string): void {
  * from the dialog, then press Ctrl+Shift+T. One guard where every route
  * converges, rather than one per caller.
  *
- * **Exact string comparison, and that is a deliberate ceiling.** The same file
- * spelled differently -- `C:\A.md` against `C:\a.md`, or a path carrying `..`
- * -- would still open twice. Every route in arrives with a path the OS
- * produced: the file dialog, a native drop, and `reopenLastClosed`'s record of
- * a path that came from one of those. A non-canonical spelling cannot arise
- * from the UI, so normalising here would be guarding against nothing. If it
- * ever can, the fix is Go's `os.SameFile`, which compares file identity rather
- * than text and gets case, symlinks and short names right in one call.
+ * "Already open" is `findOpenFile`'s answer, which ignores letter case on
+ * Windows: a path typed on a command line arrives as it was typed.
  */
 export function openDocumentInNewTab(contents: FileContentsLike): void {
-  // No `doc.filePath !== null` guard beside this, and its absence is deliberate:
-  // `contents.path` is typed `string` and Go always sends one, so an untitled
-  // tab's `null` can never equal it. That guard was written, and mutation
-  // testing removed it -- deleting it broke nothing, because it could not.
-  const alreadyOpen = store.getState().documents.find((doc) => doc.filePath === contents.path);
+  const alreadyOpen = findOpenFile(contents.path);
   if (alreadyOpen !== undefined) {
     switchToDocument(alreadyOpen.id);
     return;
@@ -387,23 +397,12 @@ export async function closeDocumentWithPrompt(id: string): Promise<boolean> {
 /**
  * Ctrl+Shift+T: pops the most-recently-closed path off the reopen stack and
  * opens it in a new tab. A path that no longer reads (deleted or moved since
- * it was closed) is logged and dropped rather than retried — it is already
+ * it was closed) is reported and dropped rather than retried — it is already
  * off the stack by the time the read is attempted, so a missing file can't
  * wedge the command for next time.
  */
 export async function reopenLastClosed(): Promise<void> {
   const { state, path } = takeReopenPath(store.getState());
   store.setState(() => state);
-  if (path === null) return;
-
-  let contents;
-  try {
-    contents = await ReadFile(path);
-  } catch (error) {
-    console.error(`hashpad: failed to reopen ${path}`, error);
-    return;
-  }
-
-  openDocumentInNewTab(contents);
-  void rememberOpened(contents.path);
+  if (path !== null) await openPaths([path]);
 }

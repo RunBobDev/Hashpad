@@ -254,6 +254,27 @@ describe('persistSettings', () => {
     expect(saved.appearance.theme).toBe('dark');
   });
 
+  /** Two that overlapped would both read the old file, and one would be lost. */
+  it('makes two changes at once one after the other', async () => {
+    let file = settingsFixture();
+    vi.mocked(LoadSettings).mockImplementation(() => Promise.resolve(structuredClone(file)));
+    vi.mocked(SaveSettings).mockImplementation((next) => {
+      file = next;
+      return Promise.resolve();
+    });
+
+    await Promise.all([
+      persistSettings('one', (settings) => {
+        settings.editor.tabSize = 7;
+      }),
+      persistSettings('two', (settings) => {
+        settings.editor.fontSize = 33;
+      }),
+    ]);
+
+    expect(file.editor).toMatchObject({ tabSize: 7, fontSize: 33 });
+  });
+
   /**
    * A failed write costs the restart, not the session -- the value has already
    * been applied by the time this runs, so throwing would unwind a caller that

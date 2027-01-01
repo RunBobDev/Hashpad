@@ -436,7 +436,7 @@ export interface AppState {
    * reported the opposite -- open the preview, then open a file or restart the
    * app, and it was gone. Both creation sites minted documents with a
    * hard-coded `'source'`, and this setting was dead on both sides of the
-   * bridge (see .superpowers/sdd/progress.md's dead-field list).
+   * bridge.
    *
    * **The raw setting, not a resolved mode** (design §4.27). It may say
    * `'last'`, which only means something together with `recentViewModes` and

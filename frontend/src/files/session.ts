@@ -10,6 +10,7 @@ import type { AppState } from '../state/document';
 import { showNotice } from '../ui/confirmdialog';
 import type { MenuItem } from '../ui/menubar';
 import { openDocumentInNewTab, switchToDocument } from './documentops';
+import { convertedNote, fileName } from './fileops';
 import { openPendingFiles } from './openwith';
 import { forgetRecent, recentFiles, rememberOpened } from './recent';
 
@@ -114,10 +115,9 @@ export async function startSession(
   return mountTabTracking();
 }
 
-/** A path's file name and folder, splitting on both separators as fileops.ts does. */
 function nameAndFolder(path: string): { name: string; folder: string } {
-  const cut = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'));
-  return { name: path.slice(cut + 1), folder: path.slice(0, Math.max(cut, 0)) };
+  const name = fileName(path);
+  return { name, folder: path.slice(0, Math.max(path.length - name.length - 1, 0)) };
 }
 
 /**
@@ -178,4 +178,6 @@ export async function openRecent(index: number, read: typeof ReadFile = ReadFile
   }
   openDocumentInNewTab(contents);
   void rememberOpened(path);
+  const note = convertedNote([contents]);
+  if (note !== '') await showNotice(note);
 }

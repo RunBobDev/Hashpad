@@ -40,6 +40,7 @@ vi.mock('../wailsjs/runtime/runtime', () => ({
 }));
 
 vi.mock('../wailsjs/go/app/App', () => ({
+  AssetKey: vi.fn(() => Promise.resolve('key')),
   // bootstrap preloads Settings' font list; none keeps the text fields.
   InstalledFonts: vi.fn().mockResolvedValue([]),
   // files/diskwatch.ts tells Go the open paths at mount and on every change,

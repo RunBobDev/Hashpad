@@ -22,6 +22,7 @@ import {
   isDirty,
   type Document,
 } from '../state/document';
+import { showNotice } from '../ui/confirmdialog';
 import { mountAutosave } from './autosave';
 
 vi.mock('../../wailsjs/go/app/App', () => ({
@@ -33,6 +34,7 @@ vi.mock('../../wailsjs/go/app/App', () => ({
   ShowSaveDialog: vi.fn(),
   WriteFile: vi.fn(),
 }));
+vi.mock('../ui/confirmdialog', () => ({ showNotice: vi.fn(() => Promise.resolve()) }));
 // `currentText` reads the live view for the *active* document. Nothing here is
 // active, so every document is read from its own `editorState` -- which is the
 // path a background tab takes in the real app too.
@@ -287,7 +289,7 @@ describe('when autosave writes', () => {
 
 describe('when a write fails', () => {
   /**
-   * `saveDocument` logs and returns false rather than throwing, so one
+   * `saveDocument` reports and returns false rather than throwing, so one
    * unwritable file must not abandon the others in the same pass -- the second
    * document here has nothing wrong with it.
    */
@@ -306,6 +308,23 @@ describe('when a write fails', () => {
       expect(isDirty(documents.find((doc) => doc.id === 'a')!)).toBe(true);
       expect(isDirty(documents.find((doc) => doc.id === 'b')!)).toBe(false);
     });
+    errors.mockRestore();
+  });
+
+  it('says so once, not on every try', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(WriteFile).mockRejectedValue(new Error('read-only'));
+    seed([dirtySaved('c', 'C:/notes/c.md')]);
+    await vi.waitFor(() => expect(vi.mocked(WriteFile).mock.calls).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(showNotice).toHaveBeenCalledWith("Couldn't save c.md: read-only"),
+    );
+
+    seed([dirtySaved('c', 'C:/notes/c.md', 'more')]);
+    await vi.waitFor(() => expect(vi.mocked(WriteFile).mock.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(2));
+
+    expect(showNotice).toHaveBeenCalledTimes(1);
     errors.mockRestore();
   });
 });

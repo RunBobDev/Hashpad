@@ -501,7 +501,7 @@ describe('images as inline thumbnails', () => {
 
   it('resolves a relative path against the document folder', () => {
     expect(thumbnail(saved('x\n![alt](sub/pic.png)'))).toEqual({
-      src: '/__hashpad/asset?dir=C%3A%5Cnotes&path=sub%2Fpic.png',
+      src: '/__hashpad/asset?dir=C%3A%5Cnotes&path=sub%2Fpic.png&key=',
       alt: 'alt',
     });
   });
@@ -513,7 +513,7 @@ describe('images as inline thumbnails', () => {
    */
   it('escapes a path trying to smuggle in its own dir', () => {
     expect(thumbnail(saved('x\n![a](p.png&dir=C:\\evil)'))?.src).toBe(
-      '/__hashpad/asset?dir=C%3A%5Cnotes&path=p.png%26dir%3DC%3A%5Cevil',
+      '/__hashpad/asset?dir=C%3A%5Cnotes&path=p.png%26dir%3DC%3A%5Cevil&key=',
     );
   });
 
@@ -650,6 +650,14 @@ describe('aligning table columns', () => {
   it('keeps a column whose cell is empty', () => {
     expect(padded(testState('|a||bbb|\n|-|-|-|\n|c|d|e|\n'))).toBe(
       '|a| |bbb|\n|-|-|---|\n|c|d|e  |\n',
+    );
+  });
+
+  /** The caret is on the last row, so its `**` shows and the one above it does not. */
+  it('makes up for the markers a row is not showing', () => {
+    const doc = '|a|bb|\n|-|-|\n|**c**|d|\n|**e**|f|';
+    expect(padded(testState(doc, doc.length))).toBe(
+      '|a    |bb|\n|-----|--|\n|**c**    |d |\n|**e**|f |',
     );
   });
 

@@ -239,8 +239,8 @@ export function confirmSave(filename: string): Promise<SaveChoice> {
  *
  * A prompt, because this button sits next to Close -- the one people reach for
  * on the way out -- and there is no undo. What it costs a misclick is every
- * setting in the file, including the toolbar's pinned buttons and the window's
- * size, neither of which is visible in the dialog doing the resetting.
+ * setting in the file, including the toolbar's pinned buttons, which are not
+ * visible in the dialog doing the resetting.
  *
  * Reset is *not* the primary button, unlike the other prompts here. Its two
  * siblings ask about work the user just did and the likely answer is yes; this
@@ -250,9 +250,8 @@ export function confirmSave(filename: string): Promise<SaveChoice> {
 export function buildResetDialog(onChoice: (reset: boolean) => void): HTMLDialogElement {
   return buildDialog(
     'Reset all settings to their defaults?\n\n' +
-      'This includes settings not shown here, such as the pinned toolbar ' +
-      'buttons and the window size — those take effect on the next launch. ' +
-      'It cannot be undone.',
+      'This includes the pinned toolbar buttons, which come back on the next ' +
+      'launch. It cannot be undone.',
     [
       { choice: true, label: 'Reset' },
       { choice: false, label: 'Cancel', primary: true },

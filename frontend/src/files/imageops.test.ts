@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { SaveClipboardImage, SaveDroppedImage } from '../../wailsjs/go/app/App';
-import { confirmSaveForImage } from '../ui/confirmdialog';
+import { confirmSaveForImage, showNotice } from '../ui/confirmdialog';
 import { createUntitledDocument, type Document } from '../state/document';
 import { store } from '../state/appcontext';
 import { saveActiveAs } from './fileops';
@@ -22,8 +22,8 @@ vi.mock('../../wailsjs/go/app/App', () => ({
   SaveClipboardImage: vi.fn(),
   SaveDroppedImage: vi.fn(),
 }));
-vi.mock('../ui/confirmdialog', () => ({ confirmSaveForImage: vi.fn() }));
-vi.mock('./fileops', () => ({ saveActiveAs: vi.fn() }));
+vi.mock('../ui/confirmdialog', () => ({ confirmSaveForImage: vi.fn(), showNotice: vi.fn() }));
+vi.mock('./fileops', () => ({ fileName: (path: string) => path, saveActiveAs: vi.fn() }));
 
 /** Puts one document in the store and returns a view over it. */
 function open(filePath: string | null, doc = 'hello'): { view: EditorView; document: Document } {
@@ -260,6 +260,7 @@ describe('pasting an image', () => {
 
     await eventually(() => expect(logged).toHaveBeenCalled());
 
+    expect(showNotice).toHaveBeenCalledWith("Couldn't add the image: disk full");
     expect(view.state.doc.toString()).toBe('hello');
   });
 });
@@ -338,6 +339,7 @@ describe('dropping images', () => {
 
     await dropImages(view, ['bad.png', 'good.png'], 0);
 
+    expect(showNotice).toHaveBeenCalledWith("Couldn't add bad.png: locked");
     expect(view.state.doc.toString()).toBe('![](assets/good.png)');
   });
 });

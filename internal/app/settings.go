@@ -318,19 +318,22 @@ func SettingsPath() (string, error) {
 // LoadSettingsFrom never fails on bad input. A corrupt or future-versioned file
 // is backed up and replaced by defaults, because bricking the editor over its
 // own config file is worse than losing the config (SPEC §6.13).
+//
+// A file that is there but cannot be read does fail, with the defaults beside
+// the error. Everyone who changes a setting reads the file first and writes the
+// whole of it back, so defaults passed off as its contents would replace it.
 func LoadSettingsFrom(path string) (Settings, error) {
 	data, err := os.ReadFile(path)
+	// Another program -- a virus scanner, a backup -- holds a file for a moment.
+	for try := 0; try < 5 && err != nil && !errors.Is(err, fs.ErrNotExist); try++ {
+		time.Sleep(50 * time.Millisecond)
+		data, err = os.ReadFile(path)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return DefaultSettings(), nil
 	}
 	if err != nil {
-		// Unreadable for some other reason — a directory at the settings path,
-		// a permissions problem, a bad mount. Treated exactly like a corrupt
-		// file: log and carry on with defaults. Returning an error here would
-		// brick the editor over its own config, which SPEC §6.13 forbids. No
-		// backup is attempted because there is nothing readable to preserve.
-		log.Printf("hashpad: cannot read settings at %s (%v); using defaults", path, err)
-		return DefaultSettings(), nil
+		return DefaultSettings(), fmt.Errorf("read settings %s: %w", path, err)
 	}
 
 	// Start from defaults so keys the file omits keep their default rather than
@@ -413,6 +416,23 @@ func unusedBackupPath(path string) (string, error) {
 // change and a tab switch landing together would each undo the other.
 var settingsMu sync.Mutex
 
+// updateSettings is that read, change and write. A file it cannot read is left
+// alone, and so is change.
+func updateSettings(change func(*Settings)) (Settings, error) {
+	path, err := SettingsPath()
+	if err != nil {
+		return Settings{}, err
+	}
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	s, err := LoadSettingsFrom(path)
+	if err != nil {
+		return Settings{}, err
+	}
+	change(&s)
+	return s, SaveSettingsTo(path, s)
+}
+
 func SaveSettingsTo(path string, s Settings) error {
 	s.Version = settingsVersion
 
@@ -447,15 +467,11 @@ func (a *App) LoadSettings() (Settings, error) {
 // SaveSettings writes every setting except the session section, which stays
 // as it is on disk (see SessionState).
 func (a *App) SaveSettings(s Settings) error {
-	path, err := SettingsPath()
-	if err != nil {
-		return err
-	}
-	settingsMu.Lock()
-	defer settingsMu.Unlock()
-	onDisk, _ := LoadSettingsFrom(path)
-	s.Session = onDisk.Session
-	return SaveSettingsTo(path, s)
+	_, err := updateSettings(func(onDisk *Settings) {
+		s.Session = onDisk.Session
+		*onDisk = s
+	})
+	return err
 }
 
 // ResetSettings writes the compiled-in defaults over the user's file and hands
@@ -479,15 +495,10 @@ func (a *App) SaveSettings(s Settings) error {
 // rejection. The pair is still returned for the Go-side caller and its test.
 func (a *App) ResetSettings() (Settings, error) {
 	defaults := DefaultSettings()
-
-	path, err := SettingsPath()
-	if err != nil {
-		return defaults, err
-	}
-	settingsMu.Lock()
-	defer settingsMu.Unlock()
-	// Reset to default is for preferences; what was open is not one.
-	onDisk, _ := LoadSettingsFrom(path)
-	defaults.Session = onDisk.Session
-	return defaults, SaveSettingsTo(path, defaults)
+	_, err := updateSettings(func(onDisk *Settings) {
+		// Reset to default is for preferences; what was open is not one.
+		defaults.Session = onDisk.Session
+		*onDisk = defaults
+	})
+	return defaults, err
 }

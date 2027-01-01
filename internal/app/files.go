@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -19,6 +21,10 @@ type FileContents struct {
 	// saved with the first convention found, so the status bar must be able to
 	// tell the user that flattening will happen.
 	Mixed bool `json:"mixed"`
+	// ConvertedFrom names the old encoding the text was read from, when that is
+	// one Hashpad does not write; it is saved in Encoding from then on. Empty for
+	// every other file. The frontend tells the user.
+	ConvertedFrom string `json:"convertedFrom"`
 }
 
 // markdownFilters is shared by both dialogs so the open and save file-type lists
@@ -38,14 +44,12 @@ func (a *App) ReadFile(path string) (FileContents, error) {
 		return FileContents{}, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	content, enc, ending, mixed := Decode(raw)
-	return FileContents{
-		Path:       path,
-		Content:    content,
-		Encoding:   enc,
-		LineEnding: ending,
-		Mixed:      mixed,
-	}, nil
+	contents, err := Decode(raw)
+	if err != nil {
+		return FileContents{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	contents.Path = path
+	return contents, nil
 }
 
 // WriteFile replaces path's contents atomically. os.WriteFile opens with
@@ -64,12 +68,13 @@ func (a *App) ReadFile(path string) (FileContents, error) {
 // simplify this back to os.WriteFile.
 //
 // Trade-off, and an acceptable one: replacing by rename swaps the file's
-// inode, so hard links to the old file break, and the new file gets default
-// permissions rather than inheriting the original's. For a markdown editor
-// that matches the behaviour of most other editors.
+// inode, so hard links to the old file break. For a markdown editor that
+// matches the behaviour of most other editors.
 func (a *App) WriteFile(path, content string, enc Encoding, ending LineEnding) error {
 	return a.writeAtomic(path, Encode(content, enc, ending))
 }
+
+var errReadOnly = errors.New("the file is read-only")
 
 // writeAtomic is WriteFile's write, for any bytes; the comment above WriteFile
 // is why it goes through a temp file and a rename.
@@ -84,6 +89,20 @@ func (a *App) writeAtomic(path string, data []byte) error {
 // beforeRename, when given, runs once the data is on disk and before the
 // rename. Shared with SaveSettingsTo.
 func replaceFile(path string, data []byte, beforeRename func()) error {
+	// Write the file a link points to, not over the link.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	mode := fs.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	if mode&0o200 == 0 {
+		// Renaming over a read-only file works on Linux, which is not what
+		// read-only means. Windows refuses it anyway, less clearly.
+		return fmt.Errorf("write %s: %w", path, errReadOnly)
+	}
+
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -91,9 +110,8 @@ func replaceFile(path string, data []byte, beforeRename func()) error {
 	}
 	tmpPath := tmp.Name()
 
-	// Match the permissions os.WriteFile used to create files with; CreateTemp
-	// defaults to a much more restrictive 0600.
-	if err := tmp.Chmod(0o644); err != nil {
+	// CreateTemp's own default is a much more restrictive 0600.
+	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		os.Remove(tmpPath)
 		return fmt.Errorf("write %s: %w", path, err)
@@ -107,6 +125,13 @@ func replaceFile(path string, data []byte, beforeRename func()) error {
 	}()
 
 	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+
+	// Without this the rename can reach the disk before the bytes do, and a power
+	// cut between the two leaves an empty file under the real name.
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return fmt.Errorf("write %s: %w", path, err)
 	}
@@ -150,16 +175,18 @@ func (a *App) ShowOpenDialog() ([]string, error) {
 	return paths, nil
 }
 
-// ShowSaveDialog returns "" if the user cancelled.
-func (a *App) ShowSaveDialog(suggestedName string) (string, error) {
+// ShowSaveDialog returns "" if the user cancelled. It opens in dir, or where the
+// system last left it when dir is empty or gone.
+func (a *App) ShowSaveDialog(suggestedName, dir string) (string, error) {
 	if suggestedName == "" {
 		suggestedName = "Untitled.md"
 	}
 
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Save As",
-		DefaultFilename: suggestedName,
-		Filters:         markdownFilters,
+		Title:            "Save As",
+		DefaultDirectory: existingDir(dir),
+		DefaultFilename:  suggestedName,
+		Filters:          markdownFilters,
 	})
 	if err != nil {
 		return "", fmt.Errorf("save dialog: %w", err)
@@ -171,4 +198,13 @@ func (a *App) ShowSaveDialog(suggestedName string) (string, error) {
 		path += ".md"
 	}
 	return path, nil
+}
+
+// existingDir is dir, or "" when it is not there: Wails fails the whole dialog
+// over a folder that does not exist.
+func existingDir(dir string) string {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return ""
+	}
+	return dir
 }

@@ -34,28 +34,35 @@ import {
   type Encoding,
 } from '../state/document';
 
+/** The last change being written. The next one waits for it. */
+let writing: Promise<void> = Promise.resolve();
+
 /**
  * Reads settings fresh, applies `mutate`, writes them back.
  *
  * Always a read-modify-write, never a held copy. Several of these settings have
  * more than one writer -- the View menu, the dialog, and (for the view mode)
  * the preview toggle -- and a copy loaded before one of the others ran would
- * put its value back.
+ * put its value back. One at a time, for the same reason: two that overlapped
+ * would both read the old file, and the second would undo the first.
  *
  * `what` names the setting in the log line, which is the whole reason it is a
  * parameter: "failed to persist a setting" tells nobody which one.
  */
-export async function persistSettings(
+export function persistSettings(
   what: string,
   mutate: (settings: app.Settings) => void,
 ): Promise<void> {
-  try {
-    const settings = await LoadSettings();
-    mutate(settings);
-    await SaveSettings(settings);
-  } catch (err) {
-    console.error(`hashpad: failed to persist the ${what} setting`, err);
-  }
+  writing = writing.then(async () => {
+    try {
+      const settings = await LoadSettings();
+      mutate(settings);
+      await SaveSettings(settings);
+    } catch (err) {
+      console.error(`hashpad: failed to persist the ${what} setting`, err);
+    }
+  });
+  return writing;
 }
 
 /**
