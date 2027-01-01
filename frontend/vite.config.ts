@@ -102,6 +102,10 @@ export default defineConfig({
     // including the pure ones that never needed it.
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Vitest 5 clears call histories before every test. The `main.*.test.ts`
+    // files start the app in `beforeAll` and check what it called, and a
+    // `not.toHaveBeenCalled` there would pass whatever happened.
+    clearMocks: false,
     // Polyfills the two `Range` methods jsdom omits and CodeMirror's measure
     // phase calls. Inert under the `node` environment above -- see the file.
     setupFiles: ['./src/test-setup.ts'],
