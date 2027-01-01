@@ -65,7 +65,9 @@ Hashpad reopens the files you had open when it last closed (switchable in
 Settings), and File → Open Recent lists the last ten.
 
 **Files** — UTF-8, UTF-8 with BOM and UTF-16LE are detected on open and
-preserved on save. CRLF and LF are detected, preserved, and never silently
+preserved on save. Files from older programs (UTF-16BE, or a Windows code page
+such as Windows-1250) open with the right letters, and Hashpad says that saving
+makes them UTF-8. CRLF and LF are detected, preserved, and never silently
 converted. Both are shown in the status bar. Drag files onto the window to open
 them; drag or paste images to add them to the document. A file changed by
 another program reloads by itself; if you have unsaved edits, a bar asks whether

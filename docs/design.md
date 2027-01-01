@@ -595,7 +595,8 @@ Wails v2, and the prompt is now built in the frontend instead. `ConfirmClose` is
 
 Go owns the bytes↔string conversion entirely. It detects UTF-8, UTF-8 with BOM, and
 UTF-16LE, returns a normalized UTF-8 string plus `{encoding, lineEnding}` metadata, and
-re-encodes on write. The frontend never sees bytes.
+re-encodes on write. The frontend never sees bytes. Older encodings are read and become
+UTF-8 (§4.42).
 
 This makes SPEC §10's required tests pure Go table tests with no webview involved.
 
@@ -2283,3 +2284,43 @@ scroll of the user's own is never undone.
 **A fix to both views.** A dollar that could not close an equation used to be
 stepped over, so `$5 and $10, so $x$` became one long broken equation. It now
 ends the search, and the prices stay prices.
+
+### 4.42 What the audit before 0.8.0 changed
+
+The whole code base was read once more before this release. The decisions worth
+knowing later:
+
+**Old text files become UTF-8** (owner's choice, over refusing them or keeping
+the old encoding). A file that is not valid UTF-8 and has no byte order mark is
+read with the system's Windows code page, and big-endian UTF-16 is read too. The
+text then belongs to a UTF-8 document, and a message says so when the file is
+opened. Keeping the old encoding would mean refusing every character it cannot
+hold, in the middle of somebody's typing. On a Western system, bytes that mean
+š, ž, Š or Ž are read as Windows-1250 instead of 1252: 1252 has those letters in
+the same places, but a file that uses them is far more often Central European.
+Anything else -- a zero byte, half a UTF-16 pair -- is refused as not text.
+
+**Image addresses carry a key**, new at every launch. Raw HTML in a document
+could otherwise write the app's own image address with any folder in it, and
+`\\server\share` makes Windows introduce itself to that server. The
+sanitiser cannot tell the two apart and the content policy has to allow the
+address, so the address itself has to prove who wrote it.
+
+**Reading view is read-only** (owner's choice, over switching to the editor).
+CodeMirror's own `readOnly` rather than a list of blocked commands: every command
+that edits already asks for it, including ones added later. A reload from disk is
+not a command and still goes in.
+
+**The window's size is memory, not a setting**: written at every close, so
+Reset leaves it alone. Maximised is remembered beside the size it had before; a
+minimised or full-screen window changes nothing, and a size larger than the
+current screen falls back to the default.
+
+**One path, one tab**, with letter case ignored in Windows paths. Two tabs over
+one file are two texts, and whichever is saved last wins -- so Save As refuses a
+file another tab has open.
+
+**Settings are written one at a time**, through `persistSettings`. Each write
+reads the file first, and two that overlapped would both have read the old one.
+A file that exists but cannot be read is tried again for a quarter of a second
+and then reported; it is never replaced by the defaults.

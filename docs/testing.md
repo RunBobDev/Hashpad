@@ -1254,7 +1254,7 @@ and sizes exactly like the three already there.
       the toolbar's visibility. Both are written to disk immediately; the
       toolbar seeds its list once at startup and nothing can re-seed it. The
       prompt says so.
-- [ ] **The window size is reset on disk too** and applies next launch.
+- [ ] **The window keeps its size**: it is written again at every close.
 
 ### For your judgement, still not fixed
 
@@ -3422,3 +3422,40 @@ settings snapshotted and restored), line numbers on:
       plus KaTeX's own.
 - [ ] **How the text jumps** when you go into a tall diagram and it becomes a few
       lines of code.
+
+## The audit before 0.8.0
+
+Design §4.42.
+
+**Verified on the built exe** (2027-01-01, driven by a script, the owner's
+settings snapshotted and restored):
+
+- *A Windows-1250 file* opened with its č, š, ž and đ, said what it was, and was
+  UTF-8 on disk after Ctrl+S. A picture renamed to `.txt` was refused, with the
+  reason.
+- *A read-only file:* Ctrl+S said "Couldn't save locked.md: the file is
+  read-only", and the tab kept its dot.
+- *One tab per file:* starting Hashpad again with the same path in capitals
+  switched to the open tab.
+- *Save As* opened in the document's own folder, and refused a file that was open
+  in another tab; that file was unchanged afterwards.
+- *Reading view:* Ctrl+B, Ctrl+Shift+K, Ctrl+Z and a click on the toolbar changed
+  nothing; the toolbar was dimmed and came back in split view.
+- *Window size:* 1260x780 came back after a restart, maximised came back
+  maximised, and restoring that window gave 1260x780 again.
+- *An image written in raw HTML* with the app's own address and a network folder
+  showed as broken at once, with a normal local image working beside it.
+- *Live preview:* a table with bold and code cells kept its columns straight; an
+  unknown LaTeX command was in the theme's error colour.
+- *The outline* skipped a heading inside a fence that holds another fence, and
+  found the one after it.
+
+**Measured after the library updates:** a 400,000-character document built to
+slow the parser down took 9.3 s before and 47 ms now.
+
+**Not tested here:** saving through a symbolic link (this account may not create
+one, so that test is skipped), and a power cut during a save.
+
+### Only you can judge these
+
+- [ ] **The message for an old text file**, if you open many of them.
